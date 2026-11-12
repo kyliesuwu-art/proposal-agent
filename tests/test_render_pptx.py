@@ -1,4 +1,5 @@
 import json
+import importlib
 import zipfile
 from pathlib import Path
 
@@ -7,6 +8,8 @@ from PIL import Image
 from pptx import Presentation
 
 from src.render_pptx import RenderPptxError, build_slide_plan, build_slides_markdown, render_pptx, write_pptx_layout_audit
+
+pptx_module = importlib.import_module("src.render_pptx")
 
 
 def _fixture(tmp_path: Path, *, with_image=True, sources=True) -> tuple[Path, Path | None]:
@@ -62,6 +65,33 @@ def test_render_valid_pptx_report_and_reopen(tmp_path):
         assert "ppt/presentation.xml" in archive.namelist()
         assert any(n.startswith("ppt/media/") for n in archive.namelist())
     assert len(Presentation(output).slides) == report["slide_count"]
+
+
+@pytest.mark.parametrize("previous_delivery", [False, True])
+def test_report_publication_failure_restores_pptx_plan_and_report(tmp_path, monkeypatch, previous_delivery):
+    markdown, _ = _fixture(tmp_path, with_image=False)
+    output = tmp_path / "proposal.pptx"
+    plan = output.with_suffix(".slide-plan.json")
+    report = output.with_suffix(".pptx.render_report.json")
+    files = (plan, output, report)
+    if previous_delivery:
+        render_pptx(markdown, output, mode="faithful")
+    prior = {path: path.read_bytes() for path in files if path.exists()}
+    markdown.write_text(markdown.read_text(encoding="utf-8").replace("园区智慧能源方案", "新版园区智慧能源方案"), encoding="utf-8")
+
+    real_replace = pptx_module.os.replace
+
+    def fail_report(source, destination):
+        if Path(destination) == report and Path(source).name == report.name:
+            raise OSError("injected report failure")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(pptx_module.os, "replace", fail_report)
+    with pytest.raises(RenderPptxError, match="publication failed"):
+        render_pptx(markdown, output, mode="faithful")
+
+    assert {path for path in files if path.exists()} == set(prior)
+    assert all(path.read_bytes() == data for path, data in prior.items())
 
 
 def test_overflow_does_not_delete_content(tmp_path):

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import tempfile
 import zipfile
 from collections import OrderedDict
@@ -632,20 +633,66 @@ def write_pptx_layout_audit(pptx_path: str | Path, plan_path: str | Path, output
     return json_path, md_path
 
 
+def _publish_rendered_files(files: list[tuple[Path, Path]], output_dir: Path) -> None:
+    """Restore the prior delivery if one of several output replacements fails."""
+    backup_dir = Path(tempfile.mkdtemp(dir=output_dir, prefix=".render-pptx-backup-"))
+    previous: dict[Path, Path | None] = {}
+    published: list[Path] = []
+    keep_backup = False
+    try:
+        for _, destination in files:
+            if destination.is_symlink():
+                raise RenderPptxError(f"output must not be a symlink: {destination.name}")
+            if destination.exists():
+                saved = backup_dir / destination.name
+                shutil.copy2(destination, saved)
+                previous[destination] = saved
+            else:
+                previous[destination] = None
+        try:
+            for staged, destination in files:
+                os.replace(staged, destination)
+                published.append(destination)
+        except OSError as exc:
+            try:
+                for destination in reversed(published):
+                    saved = previous[destination]
+                    if saved is None:
+                        destination.unlink()
+                    else:
+                        os.replace(saved, destination)
+            except OSError as rollback_error:
+                keep_backup = True
+                raise RenderPptxError(
+                    f"PPTX publication rollback failed; backups retained at {backup_dir}"
+                ) from rollback_error
+            raise RenderPptxError(f"PPTX publication failed: {type(exc).__name__}") from exc
+    finally:
+        if not keep_backup:
+            shutil.rmtree(backup_dir, ignore_errors=True)
+
+
 def render_pptx(input_path: str | Path, output_path: str | Path, *, mode="presentation", max_slides=15, sources_path: str | Path | None = None, plan_path: str | Path | None = None) -> Path:
-    markdown, output = Path(input_path).resolve(), Path(output_path).resolve()
+    markdown, output = Path(input_path).resolve(), Path(output_path).absolute()
+    generated_plan = plan_path is None
     if plan_path:
         plan = _read_slide_plan(plan_path)
         warnings: list[str] = []
     else:
         plan, warnings = build_slide_plan(markdown, mode=mode, max_slides=max_slides, sources_path=sources_path)
         plan_path = output.with_suffix(".slide-plan.json")
-        output.parent.mkdir(parents=True, exist_ok=True); Path(plan_path).write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix="render-pptx-") as tempdir:
         staged = Path(tempdir) / output.name; _draw(plan, markdown, staged); validation = _validate(staged, plan, markdown)
         report = {"status": "PASS" if not validation["errors"] else "FAIL", "backend": "local_python_pptx", "mode": plan.get("mode", mode), "slide_plan": Path(plan_path).name, "source_handoff": plan.get("source_handoff", "PASS"), "requested_max_slides": plan.get("requested_max_slides", max_slides), "actual_slide_count": len(plan["slides"]), "cap_enforced": plan.get("cap_enforced", False), "slide_count": len(plan["slides"]), "source_coverage": plan.get("source_coverage", []), "source_count": len(plan["sources"]), "image_reference_count": sum(len(s["figure_ids"]) for s in plan["slides"]), "embedded_image_count": validation["embedded_image_count"], "table_count": sum(1 for s in plan["slides"] if s["layout"] == "table"), "overflow_slide_count": sum(1 for s in plan["slides"] if "（续）" in s["title"]), "checked_numeric_tokens": NUMERIC.findall(markdown.read_text(encoding="utf-8")), "warnings": warnings, "errors": validation["errors"]}
         if report["errors"]: raise RenderPptxError("; ".join(report["errors"]))
-        os.replace(staged, output)
-    report_path = output.with_suffix(".pptx.render_report.json")
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        report_path = output.with_suffix(".pptx.render_report.json")
+        staged_report = Path(tempdir) / report_path.name
+        staged_report.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        files = [(staged, output), (staged_report, report_path)]
+        if generated_plan:
+            staged_plan = Path(tempdir) / Path(plan_path).name
+            staged_plan.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+            files.insert(0, (staged_plan, Path(plan_path)))
+        _publish_rendered_files(files, output.parent)
     return report_path

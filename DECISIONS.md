@@ -241,3 +241,9 @@ Impact: Offline checks no longer rely on Chroma's deprecated legacy embedding fa
 Decision: Validate the project in a clean, isolated Python 3.12 environment installed from `uv.lock`, and run `uv pip check` in the offline CI gate. Keep the developer's existing `.venv` untouched when it contains unrelated packages.
 
 Impact: The locked environment passes dependency compatibility and the full offline suite. Conflicts among optional packages in a previously used local environment do not establish a lockfile conflict.
+
+## 2026-11 — Recoverable PPTX delivery
+
+Decision: Stage the PPTX, its validation report and any newly generated slide plan before publication. Back up prior files and restore them if one replacement fails; retain the backups if rollback itself fails. An explicitly supplied slide plan remains read-only.
+
+Impact: Report publication failures no longer leave a new PPTX paired with an old report or slide plan. This guards file consistency but does not replace visual review in an Office renderer.
