@@ -247,3 +247,11 @@ Impact: The locked environment passes dependency compatibility and the full offl
 Decision: Stage the PPTX, its validation report and any newly generated slide plan before publication. Back up prior files and restore them if one replacement fails; retain the backups if rollback itself fails. An explicitly supplied slide plan remains read-only.
 
 Impact: Report publication failures no longer leave a new PPTX paired with an old report or slide plan. This guards file consistency but does not replace visual review in an Office renderer.
+
+## 2026-11 — Learnable module boundaries without another project copy
+
+Decision: Keep one Core checkout and the existing entry, application, domain and adapter boundaries. Refactor the Word renderer in place into construction, staged validation and publication functions while preserving its public import path. Move the unused optional RAGAS test-set prototype from `src/test.py` into `scripts/research_generate_testset.py`; it is not part of the runtime or locked dependencies. Document the call path and remaining large modules in `docs/ARCHITECTURE.md`.
+
+Impact: New readers can follow a single production path without mistaking the research script for an application module. The larger proposal and PPTX modules remain candidates for later behavior-preserving extraction after their interfaces are mapped.
+
+The Word renderer's table parser now keeps data rows containing hyphens (for example equipment model `A-1`); the Markdown separator is already excluded before row parsing.

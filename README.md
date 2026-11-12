@@ -48,3 +48,5 @@ uv run python src/main.py generate "需求描述" --formats md docx pptx --outpu
 ```
 
 详细操作规则见 [AGENTS.md](AGENTS.md)，架构决策和变更记录见 [DECISIONS.md](DECISIONS.md)。
+
+学习代码时从 [代码结构与阅读顺序](docs/ARCHITECTURE.md) 开始，再看 [main.py 逐段讲解](docs/main_code_walkthrough.md)。

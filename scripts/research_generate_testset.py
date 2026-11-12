@@ -1,5 +1,5 @@
 """
-方案智能体 - RAG 评测集生成脚本
+方案智能体 - RAG 评测集生成研究脚本（不属于正式运行链路）
 
 用途：
     基于已解析的方案文档（MinerU 输出的 .md/.txt 文本），用 RAGAS TestsetGenerator
@@ -17,7 +17,7 @@
 使用方法：
     1. 把下面 DOCS_DIR 改成你 MinerU 解析输出的目录
     2. 按需调整 TESTSET_SIZE
-    3. python generate_testset.py
+    3. python scripts/research_generate_testset.py
     4. 打开生成的 candidate_testset.csv，人工过一遍，删掉答非所问的题，
        剩下的就是你的第一版评测集
 

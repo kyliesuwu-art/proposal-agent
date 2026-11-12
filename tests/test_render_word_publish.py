@@ -1,12 +1,29 @@
-"""DOCX and its validation report must remain one recoverable delivery."""
+"""DOCX content and its validation report must remain recoverable."""
 
 import importlib
 from pathlib import Path
 
 import pytest
+from docx import Document
 
 
 word = importlib.import_module("src.render_word")
+
+
+def test_table_value_with_hyphen_is_not_dropped(tmp_path: Path) -> None:
+    markdown = tmp_path / "proposal.md"
+    output = tmp_path / "proposal.docx"
+    markdown.write_text(
+        "# 配置\n\n| 型号 | 数量 |\n| --- | --- |\n| A-1 | 2 |\n",
+        encoding="utf-8",
+    )
+
+    word.render_word(markdown, output)
+
+    table = Document(output).tables[0]
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["型号", "数量"], ["A-1", "2"],
+    ]
 
 
 @pytest.mark.parametrize("previous_delivery", [False, True])
