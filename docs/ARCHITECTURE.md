@@ -10,7 +10,7 @@ main.py（启动） → cli.py（解析命令） → application/proposal_workfl
     → pipeline.py::retrieve_evidence（检索编排）
       → hybrid_v2.py（Chroma + SQLite FTS）
     → adapters/llm_client.py（模型调用）
-  → render_word.py / render_pptx.py（读取已验证 Markdown，生成 Office 文件）
+  → render_word.py（生成 Word）/ pptx_plan.py → render_pptx.py（规划并生成 PPTX）
 ```
 
 `proposal.md` 是内容源；Word 和 PPTX 渲染器不能反向修改方案内容。真实模型、知识库和外部服务都位于流程边界之外，离线测试通过替身或临时数据验证这些边界。
@@ -25,10 +25,12 @@ main.py（启动） → cli.py（解析命令） → application/proposal_workfl
 | `src/adapters/` | 外部系统接口：模型、MinerU、旧向量库 | `llm_client.py`、`parser.py`、`vector_store.py` |
 | `src/wecom/` | 企微接入及任务持久化 | `adapter.py`、`task_service.py`、`store.py` |
 | `src/artifact_assets/`、`src/artifact_evaluation/` | 图片资产与交付物检查 | 各包内的模型、检查器和报告函数 |
-| `src/render_word.py`、`src/render_pptx.py` | 本地 Office 渲染；先验证，再发布文件 | `render_word()`、`render_pptx()` |
+| `src/render_word.py` | 本地 Word 构建、验证和成对发布 | `render_word()` |
+| `src/pptx_plan.py` | 从 Markdown 规划幻灯片内容和来源，不画页面 | `build_slide_plan()`、`build_slides_markdown()` |
+| `src/render_pptx.py` | 按计划画 PPTX、检查结构和版面、发布文件 | `render_pptx()` |
 | `scripts/` | 手动运行、校准或研究工具，不由主命令自动执行 | `research_generate_testset.py` |
 
-`src/markdown_proposal.py`、`src/pipeline.py` 和 `src/render_pptx.py` 仍承载历史代码，文件较长。它们是后续按真实职责继续拆分的候选；不能仅为了缩短文件而改变公开导入路径、引用规则或运行结果。
+`src/markdown_proposal.py` 和 `src/pipeline.py` 仍承载历史代码，文件较长。它们是后续按真实职责继续拆分的候选；不能仅为了缩短文件而改变公开导入路径、引用规则或运行结果。PPTX 的旧导入路径仍可用，已有命令无须修改。
 
 ## 学习路线
 
@@ -37,6 +39,6 @@ main.py（启动） → cli.py（解析命令） → application/proposal_workfl
 3. 顺着 `src/pipeline.py::retrieve_evidence()` 看证据如何进入方案。
 4. 读 `src/domain/identity.py`、`src/query_result.py`，理解文档身份和引用数据。
 5. 最后看 `src/markdown_proposal.py` 的规划、质量门槛和发布函数；按函数追踪，不必从头背到尾。
-6. 需要修改交付格式时再读 `src/render_word.py` 或 `src/render_pptx.py`。
+6. 需要修改交付格式时再读 `src/render_word.py`；PPTX 先读 `src/pptx_plan.py`，再读 `src/render_pptx.py`。
 
 每改一条业务规则，先找到对应的离线测试。运行 `uv run python -m pytest tests -q`；默认不会调用真实计费模型。数据库和正式客户资料的验证须使用另行授权的隔离副本。

@@ -255,3 +255,9 @@ Decision: Keep one Core checkout and the existing entry, application, domain and
 Impact: New readers can follow a single production path without mistaking the research script for an application module. The larger proposal and PPTX modules remain candidates for later behavior-preserving extraction after their interfaces are mapped.
 
 The Word renderer's table parser now keeps data rows containing hyphens (for example equipment model `A-1`); the Markdown separator is already excluded before row parsing.
+
+## 2026-11 — Separate PPTX planning from rendering
+
+Decision: Move the deterministic Markdown-to-slide-plan functions into `src/pptx_plan.py`. Keep `src/render_pptx.py` as the existing import path for callers while it owns drawing, validation, layout audit and publication. The plan module has no PowerPoint runtime dependency or database/LLM access.
+
+Impact: Readers can study content planning separately from file rendering. The CLI and existing imports retain their behavior; offline PPTX and full-suite tests are required before publication.
