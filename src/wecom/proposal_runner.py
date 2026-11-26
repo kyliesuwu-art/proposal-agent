@@ -7,7 +7,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Mapping, Protocol
 
 
 class ProposalRunner(Protocol):
@@ -17,8 +17,9 @@ class ProposalRunner(Protocol):
 class ExistingProposalCliRunner:
     """Run the existing proposal CLI; it deliberately does not duplicate proposal logic."""
 
-    def __init__(self, project_root: Path) -> None:
+    def __init__(self, project_root: Path, *, extra_env: Mapping[str, str] | None = None) -> None:
         self._project_root = project_root
+        self._extra_env = dict(extra_env or {})
 
     @staticmethod
     def _redact(text: str) -> str:
@@ -39,6 +40,7 @@ class ExistingProposalCliRunner:
         completed = subprocess.run(
             [sys.executable, "src/main.py", "proposal", request, "--output", str(output), "--run-log", str(run_log)],
             cwd=self._project_root, check=False, capture_output=True, text=True,
+            env={**os.environ, **self._extra_env} if self._extra_env else None,
         )
         finished_at = datetime.now().astimezone()
         (output_dir / "runner.stdout.log").write_text(self._redact(completed.stdout or ""), encoding="utf-8")

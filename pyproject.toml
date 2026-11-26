@@ -1,7 +1,7 @@
 [project]
 name = "electrical-scheme-kb"
 version = "0.1.0"
-description = "康晋电气方案知识库 — 历史 PPTX 入库、语义检索、方案生成"
+description = "Evidence-grounded proposal generation and Word delivery"
 requires-python = ">=3.12"
 dependencies = [
     "mineru-open-sdk>=0.1",
@@ -15,6 +15,9 @@ dependencies = [
 ]
 
 [dependency-groups]
+demo = [
+    "gradio>=6,<7",
+]
 dev = [
     "pytest>=8.0",
 ]

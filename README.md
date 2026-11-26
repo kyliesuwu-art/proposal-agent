@@ -1,52 +1,56 @@
-# 方案知识库
+# 方案智能体 · Proposal Agent
 
-内部电气工程方案知识库项目。系统基于本地混合检索库和用户需求，生成带页码来源的单一 Markdown 方案；DOCX/PPTX 由独立本地渲染器消费已验证的 Markdown，不能反向决定内容。当前仍处于受控验证阶段，尚未完成正式环境验收。
+把多份工程资料写成带页码引用的方案草稿。审阅人在 Web Demo 中查看引用原文、编辑 Markdown，并用同一份正文导出 Word。
 
-## 当前状态
+[查看演示截图](docs/portfolio-demo.png) · [下载示例 Word](examples/portfolio/showcase-replay.docx) · [查看评估报告](docs/PORTFOLIO_EVALUATION.md)
 
-- 当前唯一有效测试库：`runtime_data/word_test_db`。
-- 该库包含 10 份来源文档、214 条索引页、SQLite FTS5 和 Chroma collection `electrical_pages_v2`。
-- `v2_test_db`、`v3_candidate_db`、`v3_candidate_db_rebuilt` 已删除，不能作为默认路径。
-- 单 Markdown proposal V1 已完成离线测试并进行过受控真实 DashScope 尝试；失败运行不发布 Markdown 或来源侧车。
+## 运行演示
 
-## 架构概览
-
-```text
-用户需求 → LLM 规划大纲 → retrieve_evidence（Chroma + FTS5 + RRF）
-→ LLM 逐章写作 → 同一个 proposal.md → 全文审查 → 定向修订
-```
-
-`proposal.md` 是唯一内容源。大纲、证据映射和审查意见只保存在内存；不会创建 `plan.json`、`audit.json`、章节文件或 draft/final 双文件。引用、来源页和图片路径由代码映射，不能由 LLM 编造。
-
-## 常用离线验证
+在 Windows 上安装 Python 3.12 和 [uv](https://docs.astral.sh/uv/)，检出本版本后在仓库根目录运行。
 
 ```powershell
-uv sync --locked --group dev
-uv pip check
-uv run python -m pytest tests -q
-uv run python src/main.py --help
+uv sync --locked --group demo --group dev
+uv run --locked --group demo python -m web_demo.app
 ```
 
-提交和拉取请求会在 Windows 上自动执行锁定依赖安装、依赖兼容性检查、语法检查、命令入口检查和完整离线测试。两项真实 DashScope 测试默认禁用；自动检查没有外部服务密钥。
+打开终端显示的本地地址，选择 **Demo Replay / 示例回放**，点击 **填入示例** 和 **生成方案**。在 **引用原文** 中核对一期范围、三处计量点位，以及青桥案例的试运行期限。返回方案预览后可编辑 Markdown 并导出 Word。回放稿由人工编写，运行时无需 API 密钥。
 
-正式运行前应显式配置 `RAG_DB_PATH` 指向经过授权的目标库，并核对该路径。代码默认值 `runtime_data/word_test_db` 仅供本项目当前受控验证使用，不应当作正式环境配置。`src.config` 导入时会加载仓库根目录的 `.env`；修改环境变量后须重启进程。
+## 用合成资料真实生成
 
-以下命令可能调用外部服务或读取真实库，必须获得明确授权后才能运行：`proposal`、`query`、`ingest`、`ingest-cache-dir`、`annotate` 以及外部评测命令。
+[公开模拟资料](examples/portfolio/corpus)包含现场勘察、计量清单、实施验收与异项目参考，共 24 个可定位的资料页。使用自己的 DashScope 密钥，可从这些文本构建独立索引并复现实验。
 
-`scripts/ark_quickstart.py` 仅用于 Ark Managed Agents 连通性验证，不属于 DashScope proposal 生成链路。
+1. 将 `.env.example` 复制为本地 `.env`，填写 `DASHSCOPE_API_KEY`。
+2. 从仓库根目录运行下列命令。建库和评估会使用 DashScope，可能产生费用。每次运行选择新的数据库和报告路径。
 
-真实 proposal 的形式为：
+   ```powershell
+   uv run --locked python -m scripts.portfolio_eval build-index --live --db outputs/portfolio/demo-db
+   uv run --locked python -m scripts.portfolio_eval retrieval --live --db outputs/portfolio/demo-db --out outputs/portfolio/retrieval.json
+   uv run --locked python -m scripts.portfolio_eval generate-cases --live --db outputs/portfolio/demo-db --out outputs/portfolio/generation
+   ```
+
+3. 使用 Web Demo 时，将 `.env` 中的 `DEMO_RAG_DB` 指向 `outputs/portfolio/demo-db`，重启 Demo 并选择 **真实运行**。来源卡片读取同一次生成写出的 `proposal.sources.json`。使用通用 CLI 时，在进程中显式设置 `RAG_DB_PATH`。
+
+   ```powershell
+   $env:RAG_DB_PATH = 'outputs/portfolio/demo-db'
+   uv run --locked python src/main.py generate "为虚构的星河社区科创中心写一期计量试点草案" --formats md docx --output-dir outputs/portfolio/manual-run
+   ```
+
+## 架构
+
+```mermaid
+flowchart LR
+    A[公开模拟资料] --> B[Chroma 与 SQLite FTS5]
+    C[用户需求] --> D[检索与 RRF 融合]
+    B --> D
+    D --> E[大纲规划与分章写作]
+    E --> F[审查与引用校验]
+    F --> G[Markdown 方案与来源记录]
+    G --> H[原文核对与编辑]
+    H --> I[本地 Word 导出]
+```
+
+现有 Word 渲染器消费 Markdown。PPTX 渲染作为实验成果保留在 CLI。开发验证见 [代码结构](docs/ARCHITECTURE.md)，运行约束见 [AGENTS.md](AGENTS.md)。
 
 ```powershell
-uv run python src/main.py proposal "需求描述" --output outputs/proposal.md
+uv run --locked --group demo --group dev python -m pytest tests -q
 ```
-
-统一入口 `generate` 会先生成同一份 Markdown，再按请求渲染 Office 文件：
-
-```powershell
-uv run python src/main.py generate "需求描述" --formats md docx pptx --output-dir outputs/新的空目录
-```
-
-详细操作规则见 [AGENTS.md](AGENTS.md)，架构决策和变更记录见 [DECISIONS.md](DECISIONS.md)。
-
-学习代码时从 [代码结构与阅读顺序](docs/ARCHITECTURE.md) 开始，再看 [main.py 逐段讲解](docs/main_code_walkthrough.md)。

@@ -1,5 +1,9 @@
 # 架构决策
 
+## 2026-11 — 作品集使用独立合成资料
+
+作品集的回放、建库和评估使用仓库内原创的虚构资料。建库脚本在新目录生成索引，真实 Web Demo 需要显式配置与该语料版本和真实向量模型匹配的索引。生成仍走现有工作流，来源卡片使用本次成稿的来源记录。真实模型评估与离线 CI 独立运行，离线哈希向量只用于验证流程。
+
 ## 2026-09 — PPT live producer requires explicit argv and a pre-call budget
 
 Decision: The WeCom bot keeps PPT generation offline by default. A live PPT run must receive an explicit CLI enable flag, a positive `PPT_MODEL_LIVE_APPROVED=1` gate, a JSON argv producer command, and a positive model-call budget. The producer inherits credentials only through the process environment; it receives no secrets as argv. Unknown placeholders and pre-existing job Scene Graph folders fail closed.
