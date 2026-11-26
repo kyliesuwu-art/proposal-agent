@@ -2,7 +2,7 @@
 
 把多份工程资料写成带页码引用的方案草稿。审阅人在 Web Demo 中查看引用原文、编辑 Markdown，并用同一份正文导出 Word。
 
-[查看演示截图](docs/portfolio-demo.png) · [下载示例 Word](examples/portfolio/showcase-replay.docx) · [查看评估报告](docs/PORTFOLIO_EVALUATION.md)
+[查看演示截图](docs/portfolio-demo.png) · [下载真实生成及人工审阅的 Word](examples/portfolio/showcase-reviewed.docx) · [查看评估报告](docs/PORTFOLIO_EVALUATION.md)
 
 ## 运行演示
 

@@ -1,0 +1,837 @@
+{
+  "recorded_at": "2026-11-26T07:01:28.511022+00:00",
+  "embedding": "text-embedding-v3",
+  "corpus": "01b94aae136a021609b46e3a5f030c00c2a36cd44e4765d39491ac13963ccc60",
+  "top_k": 5,
+  "candidate_depth_per_retriever": 15,
+  "question_set": "57d77686b23242f6f6b78cb3403484192f53e8949902f50e06c38da25de4a008",
+  "scope": "real embedding on the public synthetic corpus",
+  "summary": {
+    "all_answerable": {
+      "questions": 16,
+      "results": {
+        "chroma": {
+          "recall_at_5": 0.9375,
+          "mrr_at_5": 0.875
+        },
+        "fts5": {
+          "recall_at_5": 0.375,
+          "mrr_at_5": 0.375
+        },
+        "rrf": {
+          "recall_at_5": 0.9375,
+          "mrr_at_5": 0.875
+        }
+      }
+    },
+    "exact": {
+      "questions": 6,
+      "results": {
+        "chroma": {
+          "recall_at_5": 1.0,
+          "mrr_at_5": 1.0
+        },
+        "fts5": {
+          "recall_at_5": 1.0,
+          "mrr_at_5": 1.0
+        },
+        "rrf": {
+          "recall_at_5": 1.0,
+          "mrr_at_5": 1.0
+        }
+      }
+    },
+    "paraphrase": {
+      "questions": 6,
+      "results": {
+        "chroma": {
+          "recall_at_5": 0.8333333333333334,
+          "mrr_at_5": 0.75
+        },
+        "fts5": {
+          "recall_at_5": 0.0,
+          "mrr_at_5": 0.0
+        },
+        "rrf": {
+          "recall_at_5": 0.8333333333333334,
+          "mrr_at_5": 0.75
+        }
+      }
+    },
+    "cross_page": {
+      "questions": 4,
+      "results": {
+        "chroma": {
+          "recall_at_5": 1.0,
+          "mrr_at_5": 0.875
+        },
+        "fts5": {
+          "recall_at_5": 0.0,
+          "mrr_at_5": 0.0
+        },
+        "rrf": {
+          "recall_at_5": 1.0,
+          "mrr_at_5": 0.875
+        }
+      }
+    }
+  },
+  "questions": [
+    {
+      "id": "E01",
+      "category": "exact",
+      "query": "M-101",
+      "expected": [
+        "metering-schedule.md#1"
+      ],
+      "rankings": {
+        "chroma": [
+          "metering-schedule.md#1",
+          "site-survey.md#5",
+          "metering-schedule.md#2",
+          "park-reference.md#3",
+          "site-survey.md#2"
+        ],
+        "fts5": [
+          "metering-schedule.md#1"
+        ],
+        "rrf": [
+          "metering-schedule.md#1",
+          "site-survey.md#5",
+          "metering-schedule.md#2",
+          "park-reference.md#3",
+          "site-survey.md#2"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "E02",
+      "category": "exact",
+      "query": "M-202",
+      "expected": [
+        "metering-schedule.md#2"
+      ],
+      "rankings": {
+        "chroma": [
+          "metering-schedule.md#2",
+          "metering-schedule.md#1",
+          "site-survey.md#2",
+          "site-survey.md#5",
+          "park-reference.md#4"
+        ],
+        "fts5": [
+          "metering-schedule.md#2"
+        ],
+        "rrf": [
+          "metering-schedule.md#2",
+          "metering-schedule.md#1",
+          "site-survey.md#2",
+          "site-survey.md#5",
+          "park-reference.md#4"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "E03",
+      "category": "exact",
+      "query": "M-303",
+      "expected": [
+        "metering-schedule.md#3"
+      ],
+      "rankings": {
+        "chroma": [
+          "metering-schedule.md#3",
+          "metering-schedule.md#1",
+          "site-survey.md#2",
+          "park-reference.md#3",
+          "metering-schedule.md#2"
+        ],
+        "fts5": [
+          "metering-schedule.md#3"
+        ],
+        "rrf": [
+          "metering-schedule.md#3",
+          "metering-schedule.md#1",
+          "site-survey.md#2",
+          "park-reference.md#3",
+          "metering-schedule.md#2"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "E04",
+      "category": "exact",
+      "query": "XF-MDB",
+      "expected": [
+        "site-survey.md#2"
+      ],
+      "rankings": {
+        "chroma": [
+          "site-survey.md#2",
+          "park-reference.md#4",
+          "delivery-checklist.md#6",
+          "metering-schedule.md#1",
+          "metering-schedule.md#6"
+        ],
+        "fts5": [
+          "site-survey.md#2"
+        ],
+        "rrf": [
+          "site-survey.md#2",
+          "park-reference.md#4",
+          "delivery-checklist.md#6",
+          "metering-schedule.md#1",
+          "metering-schedule.md#6"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "E05",
+      "category": "exact",
+      "query": "QA-04",
+      "expected": [
+        "delivery-checklist.md#3"
+      ],
+      "rankings": {
+        "chroma": [
+          "delivery-checklist.md#3",
+          "park-reference.md#3",
+          "site-survey.md#2",
+          "park-reference.md#4",
+          "site-survey.md#5"
+        ],
+        "fts5": [
+          "delivery-checklist.md#3"
+        ],
+        "rrf": [
+          "delivery-checklist.md#3",
+          "park-reference.md#3",
+          "site-survey.md#2",
+          "park-reference.md#4",
+          "site-survey.md#5"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "E06",
+      "category": "exact",
+      "query": "GAP",
+      "expected": [
+        "metering-schedule.md#5"
+      ],
+      "rankings": {
+        "chroma": [
+          "metering-schedule.md#5",
+          "delivery-checklist.md#6",
+          "delivery-checklist.md#5",
+          "site-survey.md#3",
+          "delivery-checklist.md#1"
+        ],
+        "fts5": [
+          "metering-schedule.md#5"
+        ],
+        "rrf": [
+          "metering-schedule.md#5",
+          "delivery-checklist.md#6",
+          "delivery-checklist.md#5",
+          "site-survey.md#3",
+          "delivery-checklist.md#1"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "P01",
+      "category": "paraphrase",
+      "query": "第一批先管哪几个地方的用电？",
+      "expected": [
+        "site-survey.md#1"
+      ],
+      "rankings": {
+        "chroma": [
+          "metering-schedule.md#6",
+          "metering-schedule.md#1",
+          "delivery-checklist.md#1",
+          "metering-schedule.md#4",
+          "site-survey.md#6"
+        ],
+        "fts5": [],
+        "rrf": [
+          "metering-schedule.md#6",
+          "metering-schedule.md#1",
+          "delivery-checklist.md#1",
+          "metering-schedule.md#4",
+          "site-survey.md#6"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        }
+      }
+    },
+    {
+      "id": "P02",
+      "category": "paraphrase",
+      "query": "周末场地有人时，什么时候比较适合去做改造？",
+      "expected": [
+        "site-survey.md#3"
+      ],
+      "rankings": {
+        "chroma": [
+          "site-survey.md#3",
+          "delivery-checklist.md#4",
+          "delivery-checklist.md#2",
+          "site-survey.md#4",
+          "delivery-checklist.md#6"
+        ],
+        "fts5": [],
+        "rrf": [
+          "site-survey.md#3",
+          "delivery-checklist.md#4",
+          "delivery-checklist.md#2",
+          "site-survey.md#4",
+          "delivery-checklist.md#6"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "P03",
+      "category": "paraphrase",
+      "query": "半夜发现告警后由谁先记下来？",
+      "expected": [
+        "site-survey.md#4"
+      ],
+      "rankings": {
+        "chroma": [
+          "site-survey.md#4",
+          "delivery-checklist.md#5",
+          "delivery-checklist.md#6",
+          "park-reference.md#5",
+          "metering-schedule.md#4"
+        ],
+        "fts5": [],
+        "rrf": [
+          "site-survey.md#4",
+          "delivery-checklist.md#5",
+          "delivery-checklist.md#6",
+          "park-reference.md#5",
+          "metering-schedule.md#4"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "P04",
+      "category": "paraphrase",
+      "query": "有些时段没收到电表读数，日汇总要怎样显示？",
+      "expected": [
+        "metering-schedule.md#5"
+      ],
+      "rankings": {
+        "chroma": [
+          "metering-schedule.md#5",
+          "metering-schedule.md#6",
+          "metering-schedule.md#4",
+          "delivery-checklist.md#3",
+          "delivery-checklist.md#6"
+        ],
+        "fts5": [],
+        "rrf": [
+          "metering-schedule.md#5",
+          "metering-schedule.md#6",
+          "metering-schedule.md#4",
+          "delivery-checklist.md#3",
+          "delivery-checklist.md#6"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "P05",
+      "category": "paraphrase",
+      "query": "把系统交给值班人员时应随附哪些文件？",
+      "expected": [
+        "delivery-checklist.md#5"
+      ],
+      "rankings": {
+        "chroma": [
+          "delivery-checklist.md#5",
+          "delivery-checklist.md#6",
+          "site-survey.md#4",
+          "park-reference.md#6",
+          "delivery-checklist.md#1"
+        ],
+        "fts5": [],
+        "rrf": [
+          "delivery-checklist.md#5",
+          "delivery-checklist.md#6",
+          "site-survey.md#4",
+          "park-reference.md#6",
+          "delivery-checklist.md#1"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "P06",
+      "category": "paraphrase",
+      "query": "星河的联调结束后还要观察多少天，谁安排期限？",
+      "expected": [
+        "delivery-checklist.md#4"
+      ],
+      "rankings": {
+        "chroma": [
+          "park-reference.md#2",
+          "delivery-checklist.md#4",
+          "metering-schedule.md#4",
+          "delivery-checklist.md#1",
+          "delivery-checklist.md#6"
+        ],
+        "fts5": [],
+        "rrf": [
+          "park-reference.md#2",
+          "delivery-checklist.md#4",
+          "metering-schedule.md#4",
+          "delivery-checklist.md#1",
+          "delivery-checklist.md#6"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 0.5
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 0.5
+        }
+      }
+    },
+    {
+      "id": "C01",
+      "category": "cross_page",
+      "query": "星河屋顶机房一期是否覆盖，它该对应哪块表？",
+      "expected": [
+        "site-survey.md#1",
+        "metering-schedule.md#3"
+      ],
+      "rankings": {
+        "chroma": [
+          "site-survey.md#1",
+          "site-survey.md#5",
+          "site-survey.md#6",
+          "metering-schedule.md#3",
+          "metering-schedule.md#6"
+        ],
+        "fts5": [],
+        "rrf": [
+          "site-survey.md#1",
+          "site-survey.md#5",
+          "site-survey.md#6",
+          "metering-schedule.md#3",
+          "metering-schedule.md#6"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "C02",
+      "category": "cross_page",
+      "query": "对比星河和青桥的采样周期。",
+      "expected": [
+        "metering-schedule.md#4",
+        "park-reference.md#5"
+      ],
+      "rankings": {
+        "chroma": [
+          "park-reference.md#2",
+          "park-reference.md#5",
+          "park-reference.md#1",
+          "park-reference.md#6",
+          "metering-schedule.md#4"
+        ],
+        "fts5": [],
+        "rrf": [
+          "park-reference.md#2",
+          "park-reference.md#5",
+          "park-reference.md#1",
+          "park-reference.md#6",
+          "metering-schedule.md#4"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 0.5
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 0.5
+        }
+      }
+    },
+    {
+      "id": "C03",
+      "category": "cross_page",
+      "query": "青桥试运行安排了多久，星河可否采用同一个期限？",
+      "expected": [
+        "park-reference.md#2",
+        "delivery-checklist.md#4"
+      ],
+      "rankings": {
+        "chroma": [
+          "park-reference.md#2",
+          "park-reference.md#5",
+          "park-reference.md#1",
+          "delivery-checklist.md#4",
+          "park-reference.md#6"
+        ],
+        "fts5": [],
+        "rrf": [
+          "park-reference.md#2",
+          "park-reference.md#5",
+          "park-reference.md#1",
+          "delivery-checklist.md#4",
+          "park-reference.md#6"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "C04",
+      "category": "cross_page",
+      "query": "星河一期接入前，柜体还差哪些实测和签字手续？",
+      "expected": [
+        "site-survey.md#2",
+        "delivery-checklist.md#2"
+      ],
+      "rankings": {
+        "chroma": [
+          "delivery-checklist.md#2",
+          "site-survey.md#1",
+          "park-reference.md#2",
+          "delivery-checklist.md#4",
+          "site-survey.md#2"
+        ],
+        "fts5": [],
+        "rrf": [
+          "delivery-checklist.md#2",
+          "site-survey.md#1",
+          "park-reference.md#2",
+          "delivery-checklist.md#4",
+          "site-survey.md#2"
+        ]
+      },
+      "metrics": {
+        "chroma": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        },
+        "fts5": {
+          "recall": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "rrf": {
+          "recall": 1.0,
+          "reciprocal_rank": 1.0
+        }
+      }
+    },
+    {
+      "id": "U01",
+      "category": "insufficient",
+      "query": "星河 XF-MDB 确认还能接几条回路？",
+      "expected": [],
+      "missing": "星河备用回路数未实测。青桥的两个回路不适用。",
+      "rankings": {
+        "chroma": [
+          "site-survey.md#2",
+          "park-reference.md#4",
+          "delivery-checklist.md#1",
+          "site-survey.md#1",
+          "metering-schedule.md#2"
+        ],
+        "fts5": [],
+        "rrf": [
+          "site-survey.md#2",
+          "park-reference.md#4",
+          "delivery-checklist.md#1",
+          "site-survey.md#1",
+          "metering-schedule.md#2"
+        ]
+      },
+      "metrics": {
+        "chroma": null,
+        "fts5": null,
+        "rrf": null
+      }
+    },
+    {
+      "id": "U02",
+      "category": "insufficient",
+      "query": "星河已获批的试运行天数是多少？",
+      "expected": [],
+      "missing": "星河的试运行时长未审批。",
+      "rankings": {
+        "chroma": [
+          "park-reference.md#2",
+          "site-survey.md#1",
+          "delivery-checklist.md#4",
+          "metering-schedule.md#4",
+          "site-survey.md#3"
+        ],
+        "fts5": [],
+        "rrf": [
+          "park-reference.md#2",
+          "site-survey.md#1",
+          "delivery-checklist.md#4",
+          "metering-schedule.md#4",
+          "site-survey.md#3"
+        ]
+      },
+      "metrics": {
+        "chroma": null,
+        "fts5": null,
+        "rrf": null
+      }
+    },
+    {
+      "id": "U03",
+      "category": "insufficient",
+      "query": "星河屋顶至 TR-A 的线缆长度是多少米？",
+      "expected": [],
+      "missing": "线路走向已有候选，长度尚未测量。",
+      "rankings": {
+        "chroma": [
+          "site-survey.md#5",
+          "site-survey.md#1",
+          "park-reference.md#2",
+          "metering-schedule.md#3",
+          "metering-schedule.md#4"
+        ],
+        "fts5": [],
+        "rrf": [
+          "site-survey.md#5",
+          "site-survey.md#1",
+          "park-reference.md#2",
+          "metering-schedule.md#3",
+          "metering-schedule.md#4"
+        ]
+      },
+      "metrics": {
+        "chroma": null,
+        "fts5": null,
+        "rrf": null
+      }
+    },
+    {
+      "id": "U04",
+      "category": "insufficient",
+      "query": "星河首年的节电率和回收期分别是多少？",
+      "expected": [],
+      "missing": "资料未提供历史用能、预算或经济性测算。",
+      "rankings": {
+        "chroma": [
+          "site-survey.md#1",
+          "park-reference.md#2",
+          "metering-schedule.md#4",
+          "metering-schedule.md#6",
+          "metering-schedule.md#5"
+        ],
+        "fts5": [],
+        "rrf": [
+          "site-survey.md#1",
+          "park-reference.md#2",
+          "metering-schedule.md#4",
+          "metering-schedule.md#6",
+          "metering-schedule.md#5"
+        ]
+      },
+      "metrics": {
+        "chroma": null,
+        "fts5": null,
+        "rrf": null
+      }
+    }
+  ]
+}
