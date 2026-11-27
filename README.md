@@ -1,39 +1,20 @@
 # 方案智能体 · Proposal Agent
 
-把多份工程资料写成带页码引用的方案草稿。审阅人在 Web Demo 中查看引用原文、编辑 Markdown，并用同一份正文导出 Word。
+把多份工程资料写成带页码引用的方案草稿。演示用一个虚构的社区科创中心，展示结论、原文和同一份 Word 交付物。
 
-[查看演示截图](docs/portfolio-demo.png) · [下载真实生成及人工审阅的 Word](examples/portfolio/showcase-reviewed.docx) · [查看评估报告](docs/PORTFOLIO_EVALUATION.md)
+[下载示例 Word](examples/portfolio/showcase-reviewed.docx) · [查看评估报告](docs/PORTFOLIO_EVALUATION.md)
 
 ## 运行演示
 
-在 Windows 上安装 Python 3.12 和 [uv](https://docs.astral.sh/uv/)，检出本版本后在仓库根目录运行。
+安装 Python 3.12 和 [uv](https://docs.astral.sh/uv/)，在下载的仓库根目录运行。演示可离线浏览，首次安装依赖需要联网或已有本地缓存。
 
-```powershell
-uv sync --locked --group demo --group dev
+```shell
 uv run --locked --group demo python -m web_demo.app
 ```
 
-打开终端显示的本地地址，选择 **Demo Replay / 示例回放**，点击 **填入示例** 和 **生成方案**。在 **引用原文** 中核对一期范围、三处计量点位，以及青桥案例的试运行期限。返回方案预览后可编辑 Markdown 并导出 Word。回放稿由人工编写，运行时无需 API 密钥。
+打开终端显示的本地地址，点击 **青桥案例 · 第 2 页**，可以核对为什么青桥的 30 天只适用于青桥。页面和下载使用同一份案例，无需 API Key 或知识库配置。[合成资料](examples/portfolio/corpus) · [完整案例](examples/portfolio/showcase-reviewed.md)
 
-## 用合成资料真实生成
-
-[公开模拟资料](examples/portfolio/corpus)包含现场勘察、计量清单、实施验收与异项目参考，共 24 个可定位的资料页。使用自己的 DashScope 密钥，可从这些文本构建独立索引并复现实验。
-
-1. 将 `.env.example` 复制为本地 `.env`，填写 `DASHSCOPE_API_KEY`。
-2. 从仓库根目录运行下列命令。建库和评估会使用 DashScope，可能产生费用。每次运行选择新的数据库和报告路径。
-
-   ```powershell
-   uv run --locked python -m scripts.portfolio_eval build-index --live --db outputs/portfolio/demo-db
-   uv run --locked python -m scripts.portfolio_eval retrieval --live --db outputs/portfolio/demo-db --out outputs/portfolio/retrieval.json
-   uv run --locked python -m scripts.portfolio_eval generate-cases --live --db outputs/portfolio/demo-db --out outputs/portfolio/generation
-   ```
-
-3. 使用 Web Demo 时，将 `.env` 中的 `DEMO_RAG_DB` 指向 `outputs/portfolio/demo-db`，重启 Demo 并选择 **真实运行**。来源卡片读取同一次生成写出的 `proposal.sources.json`。使用通用 CLI 时，在进程中显式设置 `RAG_DB_PATH`。
-
-   ```powershell
-   $env:RAG_DB_PATH = 'outputs/portfolio/demo-db'
-   uv run --locked python src/main.py generate "为虚构的星河社区科创中心写一期计量试点草案" --formats md docx --output-dir outputs/portfolio/manual-run
-   ```
+![方案智能体案例页。左侧为一期计量方案，右侧显示引用原文。](docs/portfolio-demo.png)
 
 ## 架构
 
@@ -49,7 +30,17 @@ flowchart LR
     H --> I[本地 Word 导出]
 ```
 
-现有 Word 渲染器消费 Markdown。PPTX 渲染作为实验成果保留在 CLI。开发验证见 [代码结构](docs/ARCHITECTURE.md)，运行约束见 [AGENTS.md](AGENTS.md)。
+## 阅读代码
+
+| 要看什么 | 入口 | 对应验证 |
+| --- | --- | --- |
+| 案例页如何定位原文 | [Web 展示](web_demo/app.py) | [案例与引用测试](tests/test_portfolio.py) |
+| 真实生成如何串起检索和交付 | [方案工作流](src/application/proposal_workflow.py) | [工作流集成测试](tests/test_proposal_workflow_integration.py) |
+| 两路检索怎样合并 | [检索编排](src/pipeline.py) · [Chroma、FTS5 与 RRF](src/hybrid_v2.py) | [混合检索测试](tests/test_hybrid_v2.py) |
+| 章节引用如何落到文件和页码 | [方案生成与发布](src/markdown_proposal.py) | [方案与来源测试](tests/test_markdown_proposal.py) |
+| Markdown 如何导出 Word | [Word 渲染器](src/render_word.py) | [渲染与发布测试](tests/test_render_word_publish.py) |
+
+[开发与真实评估复现](docs/ARCHITECTURE.md) · [实测结果与局限](docs/PORTFOLIO_EVALUATION.md)
 
 ```powershell
 uv run --locked --group demo --group dev python -m pytest tests -q

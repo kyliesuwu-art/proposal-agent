@@ -51,11 +51,8 @@ def test_offline_index_and_ranking_smoke(tmp_path):
 
 
 def test_web_demo_replay_and_edited_word_export(tmp_path, monkeypatch):
-    from web_demo.app import create_app
-
     monkeypatch.setattr(service, "RUNTIME_DIR", tmp_path)
     monkeypatch.delenv("DEMO_RAG_DB", raising=False)
-    assert create_app().title == "Proposal Agent · 方案智能体"
     replay = service.generate(*service.example_values(), service.REPLAY_MODE)
     assert replay.sources[0]["filename"] == "site-survey.md"
     word, status = service.export_word(replay.markdown + "\n审阅补充：下次现场核查。\n")
@@ -63,6 +60,37 @@ def test_web_demo_replay_and_edited_word_export(tmp_path, monkeypatch):
     text = "\n".join(paragraph.text for paragraph in Document(word).paragraphs)
     assert "下次现场核查" in text
     assert "metering-schedule.md" in text
+
+
+def test_showcase_links_and_serves_a_matching_word_without_generation(monkeypatch):
+    from web_demo import app as showcase
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("The showcase must use its bundled case files")
+
+    monkeypatch.setattr(service, "generate", unexpected)
+    monkeypatch.setattr(service, "export_word", unexpected)
+    monkeypatch.setattr("src.adapters.llm_client.LLMClient", unexpected)
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    app = showcase.create_app()
+    assert app.title == "Proposal Agent · 方案智能体"
+    assert not app.fns
+
+    markdown = showcase.SHOWCASE_MARKDOWN.read_text(encoding="utf-8")
+    components = app.config["components"]
+    assembled = "\n".join(component["props"].get("value", "") for component in components
+                          if component["type"] in {"html", "markdown"})
+    source_links = set(re.findall(r"#(source-[a-z-]+-\d+)", assembled))
+    source_cards = set(re.findall(r'id="(source-[a-z-]+-\d+)"', assembled))
+    assert source_links == source_cards
+    assert "source-park-reference-2" in source_links
+    assert "合成资料案例展示" in assembled and "M-303" in assembled
+
+    download = next(component for component in components if component["type"] == "downloadbutton")
+    assert Path(download["props"]["value"]["path"]).read_bytes() == showcase.SHOWCASE_WORD.read_bytes()
+    word = Document(showcase.SHOWCASE_WORD)
+    word_text = "\n".join(paragraph.text for paragraph in word.paragraphs)
+    assert set(showcase.CITATION.findall(markdown)) == set(showcase.CITATION.findall(word_text))
 
 
 def test_real_demo_requires_portfolio_index_and_reads_only_run_sources(tmp_path, monkeypatch):

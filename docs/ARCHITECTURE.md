@@ -42,3 +42,22 @@ main.py（启动） → cli.py（解析命令） → application/proposal_workfl
 6. 需要修改交付格式时再读 `src/render_word.py`；PPTX 先读 `src/pptx_plan.py`，再读 `src/render_pptx.py`。
 
 每改一条业务规则，先找到对应的离线测试。运行 `uv run python -m pytest tests -q`；默认不会调用真实计费模型。数据库和正式客户资料的验证须使用另行授权的隔离副本。
+
+## 从案例页到真实生成
+
+`web_demo.app` 读取随仓库分发的审阅版 Markdown、Word 和合成原文。正文的来源链接和原文卡片用同一套文件名与页码定位。README 中的生成流程可从独立 CLI 复现。实测、逐题报告和失败记录见 [作品集评估](PORTFOLIO_EVALUATION.md)。
+
+使用自己的 DashScope 密钥时，复制 `.env.example` 为本地 `.env` 并填写 `DASHSCOPE_API_KEY`。评估可能产生费用。每次建库或输出选择新的路径。
+
+```shell
+uv run --locked python -m scripts.portfolio_eval build-index --live --db outputs/portfolio/demo-db
+uv run --locked python -m scripts.portfolio_eval retrieval --live --db outputs/portfolio/demo-db --out outputs/portfolio/retrieval.json
+uv run --locked python -m scripts.portfolio_eval generate-cases --live --db outputs/portfolio/demo-db --out outputs/portfolio/generation
+```
+
+如需单独走一遍通用 CLI，在 PowerShell 中显式绑定同一个合成库。
+
+```powershell
+$env:RAG_DB_PATH = 'outputs/portfolio/demo-db'
+uv run --locked python src/main.py generate "为虚构的星河社区科创中心写一期计量试点草案" --formats md docx --output-dir outputs/portfolio/manual-run
+```

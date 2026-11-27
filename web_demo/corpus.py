@@ -39,6 +39,15 @@ def corpus_id(corpus: list[tuple[Path, str, list[dict]]]) -> str:
     return hashlib.sha256(contents.encode("utf-8")).hexdigest()
 
 
+def source_cards(references: list[tuple[str, int]]) -> list[dict[str, str]]:
+    pages = {(path.name, page["page_number"]): page for path, _, rows in documents() for page in rows}
+    cards = []
+    for filename, number in dict.fromkeys(references):
+        page = pages[filename, number]
+        cards.append({"filename": filename, "page": str(number), "title": page["title"], "content": page["content"]})
+    return cards
+
+
 def require_index(db: Path, embedding: str) -> None:
     required = [db / "hybrid_lexical.sqlite3", db / "chroma_v2" / "chroma.sqlite3", db / MARKER]
     if not all(path.is_file() for path in required):

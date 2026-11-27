@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from src.config import PROJECT_ROOT, dashscope_settings, redact_runtime_secrets, resolve_project_path
-from web_demo.corpus import LIVE_EMBEDDING, documents, require_index
+from web_demo.corpus import LIVE_EMBEDDING, require_index, source_cards
 from web_demo.sample_data import SAMPLE_MARKDOWN, SAMPLE_REQUIREMENT, SAMPLE_SOURCES, SAMPLE_TITLE
 
 
@@ -47,15 +47,6 @@ def real_mode_readiness() -> str:
     except (ValueError, RuntimeError, OSError) as exc:
         return redact_runtime_secrets(str(exc))
     return "已配置合成资料索引和 DashScope。"
-
-
-def source_cards(references: list[tuple[str, int]]) -> list[dict[str, str]]:
-    pages = {(path.name, page["page_number"]): page for path, _, rows in documents() for page in rows}
-    cards = []
-    for filename, number in dict.fromkeys(references):
-        page = pages[filename, number]
-        cards.append({"filename": filename, "page": str(number), "title": page["title"], "content": page["content"]})
-    return cards
 
 
 def _published_references(markdown: Path) -> list[tuple[str, int]]:
