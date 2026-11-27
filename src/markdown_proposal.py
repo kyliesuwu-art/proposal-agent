@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Protocol
 
+import httpx
+from openai import APIConnectionError, APIStatusError
+
 from src.markdown_images import image_blocks, image_syntax_errors, normalise_caption, normalise_internal_image_markers
 
 from src.config import RAG_DB_PATH
@@ -152,6 +155,7 @@ _WRITE_SYSTEM = """你是技术方案撰写助手。只输出当前章节正文�
 必须明确区分：用户输入条件、当前项目已知事实、地方政策参考、同类案例数据、产品能力资料、设计建议和待确认内容。不要生成“待确认项”独立章节、同名标题或加粗的“待确认内容/事项/明确内容”视觉标题；系统会在文末统一汇总，只在相关正文中标记具体待确认事实。异地政策只能称为政策参考，案例参数只能称为案例数据，产品能力只能称为可选能力；行业标准适用性须结合最终系统和并网条件确认。案例的总投资、分项金额或报价明细最多作为一句“案例参考，需独立测算”，不得写入本项目投资估算主体。设计建议必须以“【设计建议】”“建议”“可考虑”或“是否采用需结合待确认参数论证”明确标记，不能把建议、资料能力或案例经验写成本项目既定参数或承诺。除非用户明确要求或与本项目能源计量、负荷调控有直接必要联系且有证据支持，不得扩展停车、车位、租户缴费、物业预付费、水表管理或普通智慧楼宇功能。"""
 _REVIEW_SYSTEM = """审查完整技术方案。只输出 JSON：{issues:[{affected_section_ids,issue_type,description,revision_instruction,severity}]}。
 检查遗漏、重复、无证据参数、无关引用、矛盾、空话、应标待确认的结论及无关图片；不要重写正文。
+待确认项必须服务于本次需求，检查正文有没有把已知条件变成待确认事项，或把其他项目事实当成本项目结论。
 特别检查 policy_scope_leakage、case_as_project_fact、product_capability_as_committed、unsupported_project_assumption、standard_applicability_unclear：不得把异地政策、同类案例、产品手册能力或未确认标准适用性写成本项目事实、指标或承诺。案例中的总投资、分项金额或报价明细不得成为“本项目投资估算”主体；最多保留一句“案例参考，需独立测算”，其余删除。还要检查 cross_section_repetition、terminology_inconsistency、transition_break、contradiction、section_boundary_violation、conclusion_mismatch，及 scope_drift（用户未要求的物业、停车、租户收费、水表、预付费或普通智慧楼宇功能应删除或收缩）、uncited_knowledge_fact、unmarked_design_advice 与待确认视觉伪标题；发现时必须给出受影响章节、严重程度和可执行指令。"""
 _REVISE_SYSTEM = """只输出修订后的当前章节正文。你收到的是带内部证据 ID 和图片 ID 的原始正文；必须保留或使用允许的 [S数字]/[IMG数字]，不能输出文件名、页码、cache 路径或图片路径。
 只能使用给出的证据和图片 ID；不得编造参数，资料不足写【待确认】。不要生成“待确认项”独立章节、同名标题或加粗的“待确认内容/事项/明确内容”视觉标题；系统会在文末统一汇总。必须区分用户输入条件、政策参考、案例数据、产品能力和设计建议；不能把它们写成本项目已确定事实或承诺。任何政策、案例、产品或技术事实必须保留对应证据 ID；设计建议必须明确标记为建议。删除用户未要求且与能源计量或负荷调控没有直接必要联系的物业、停车、租户收费、预付费、水表或普通智慧楼宇功能，不要仅添加免责声明。行业标准适用性须结合最终系统和并网条件确认。"""
@@ -845,9 +849,10 @@ def _confirmation_items(body: str) -> list[str]:
     items: list[str] = []
     for match in _CONFIRM_RE.findall(body):
         item = re.sub(r"\*\*", "", match)
+        item = re.sub(r"^\s*(?:[-*+]\s+|\d+[.]\s+)", "", item)
         item = re.sub(r"^(?:(?:待确认|待明确)(?:内容|事项)?|待确认项)\s*[:：]", "", item.strip())
         item = re.sub(r"\s+", " ", item).strip(" -；。")
-        subject = item.replace("【待确认】", "").strip(" ：:，,。")
+        subject = _VISIBLE_CITATION_RE.sub("", item).replace("【待确认】", "").strip(" ：:，,。")
         if (not subject
                 or re.fullmatch(r"(?:具体)?(?:参数|内容|事项)(?:待确认|需确认)?", subject)):
             continue
@@ -893,27 +898,41 @@ _CONFIRMATION_CATEGORIES = (
 )
 
 
+def _explicit_missing_text(request: str) -> str:
+    """Keep only request fragments that explicitly introduce missing inputs."""
+    clauses = re.split(r"[。！？；，,\n]", request)
+    prefix = r"(?:未提供|缺少|尚未明确|尚无|待确认(?:项|事项)?[：:])\s*(.+)"
+    suffix = r"(.+?)\s*(?:尚未提供|未明确|待确认|【待确认】)\s*$"
+    return "\n".join(match.group(1) for clause in clauses if (match := re.search(prefix, clause) or re.search(suffix, clause)))
+
+
 def _requested_confirmation_items(request: str) -> list[str]:
     """Use an explicit, complete user parameter list as the single final checklist."""
-    items = [label for needle, label in _REQUEST_CONFIRMATION_ITEMS if needle in request]
+    missing = _explicit_missing_text(request)
+    items = [label for needle, label in _REQUEST_CONFIRMATION_ITEMS if needle in missing]
     return [f"{item}【待确认】" for item in items] if len(items) == len(_REQUEST_CONFIRMATION_ITEMS) else []
 
 
 def _confirmation_checklist(request: str, confirmations: list[str]) -> list[tuple[str, list[str]]]:
-    """Convert repeated prose markers into stable, short business questions."""
-    source = f"{request}\n{' '.join(confirmations)}"
-    grouped: list[tuple[str, list[str]]] = []
+    """Group explicitly missing inputs and keep new project-specific confirmation text."""
+    missing = _explicit_missing_text(request)
+    grouped: dict[str, list[str]] = {}
     for heading, candidates in _CONFIRMATION_CATEGORIES:
-        items: list[str] = []
-        for needle, label in candidates:
-            if needle in source and label not in items:
-                items.append(label)
-        if items:
-            grouped.append((heading, items))
-    grouped_by_heading = dict(grouped)
-    # The final checklist is a stable project questionnaire, not a copy of prose markers.
-    return [(heading, grouped_by_heading.get(heading, [candidates[0][1]]))
-            for heading, candidates in _CONFIRMATION_CATEGORIES]
+        items = list(dict.fromkeys(label for needle, label in candidates if needle in missing))
+        grouped[heading] = items
+    grouped["本项目条件"] = []
+    for item in _confirmation_items("\n".join(confirmations)):
+        subject = _VISIBLE_CITATION_RE.sub("", item).strip(" ：:，,。")
+        heading, needle, label = next(
+            ((heading, needle, label) for heading, candidates in _CONFIRMATION_CATEGORIES for needle, label in candidates
+             if needle in subject),
+            ("本项目条件", None, item),
+        )
+        if needle is None or item != subject or not re.fullmatch(rf"{re.escape(needle)}(?:尚未|仍需|需|待)?(?:确认)?【待确认】", subject):
+            label = item
+        if label not in grouped[heading]:
+            grouped[heading].append(label)
+    return [(heading, items) for heading, items in grouped.items() if items]
 
 
 def _render(plan: ProposalPlan, sections: dict[str, _SectionDraft], *, image_root: Path, request: str = "", preview: bool = False) -> tuple[str, dict[tuple[str, str], _ImageAsset]]:
@@ -937,11 +956,13 @@ def _render(plan: ProposalPlan, sections: dict[str, _SectionDraft], *, image_roo
                 used_evidence[(*_source_identity(item), item.page_number)] = item
         confirmations.extend(_confirmation_items(body))
         confirmations.extend(_confirmation_section_items(section_confirmations))
-    checklist = _confirmation_checklist(request, confirmations)
+    explicit_items = _requested_confirmation_items(request)
+    checklist = [("", explicit_items)] if explicit_items else _confirmation_checklist(request, confirmations)
     if checklist:
         lines.extend(["## 待确认项", ""])
         for heading, items in checklist:
-            lines.extend([f"### {heading}", ""])
+            if heading:
+                lines.extend([f"### {heading}", ""])
             lines.extend(f"- {item}" for item in items)
             lines.append("")
         lines.append("")
@@ -1452,6 +1473,7 @@ def generate_markdown_proposal(
     image_root = Path(image_root or RAG_DB_PATH)
     warnings: list[str] = []
     metrics = {"planning_llm_calls": 0, "planning_repair_calls": 0, "section_writing_calls": 0,
+               "planning_transport_retry_calls": 0, "review_transport_retry_calls": 0,
                "section_reference_repair_calls": 0, "review_calls": 0, "review_repair_calls": 0,
                "review_items_received": 0, "review_items_valid": 0, "review_items_skipped_advisory": 0,
                "review_repair_attempted": False, "review_warnings": [], "section_revision_calls": 0,
@@ -1467,13 +1489,14 @@ def generate_markdown_proposal(
         metrics["stage_durations"][name] = round(time.monotonic() - started_at, 6)
         if progress is not None:
             progress(name, {"event": "stage_completed", "elapsed_seconds": metrics["stage_durations"][name]})
-    def call(prompt: str, *, system_prompt: str, purpose: str) -> str:
+    def call(prompt: str, *, system_prompt: str, purpose: str, stream: bool = False) -> str:
         metrics[purpose] = metrics.get(purpose, 0) + 1
         if progress is not None:
             progress("model_call", {"event": "model_call_started", "purpose": purpose})
         call_started = time.monotonic()
         try:
-            response = llm.generate(prompt, system_prompt=system_prompt)
+            generate = getattr(llm, "generate_stream_once", llm.generate) if stream else llm.generate
+            response = generate(prompt, system_prompt=system_prompt)
         except Exception as exc:
             if progress is not None:
                 progress("model_call", {"event": "model_call_failed", "purpose": purpose,
@@ -1484,6 +1507,16 @@ def generate_markdown_proposal(
             progress("model_call", {"event": "model_call_completed", "purpose": purpose,
                                      "elapsed_seconds": round(time.monotonic() - call_started, 6)})
         return response
+
+    def structured_call(prompt: str, *, system_prompt: str, purpose: str, retry_prompt: str, retry_purpose: str) -> str:
+        try:
+            return call(prompt, system_prompt=system_prompt, purpose=purpose, stream=True)
+        except APIStatusError as exc:
+            if exc.status_code != 429 and exc.status_code < 500:
+                raise
+        except (APIConnectionError, httpx.TransportError, TimeoutError, EOFError):
+            pass
+        return call(retry_prompt, system_prompt=system_prompt, purpose=retry_purpose, stream=True)
 
     request_scope_error = _request_scope_error(request)
     if request_scope_error:
@@ -1505,21 +1538,25 @@ def generate_markdown_proposal(
     except Exception as exc:  # Pre-retrieval must never prevent planning.
         warnings.append(f"pre_retrieval：{type(exc).__name__}: {exc}；已退化为仅根据需求规划")
     stage("pre_retrieval", pre_started)
+    planning_started = time.monotonic()
+    request_prompt = f"用户需求：\n{request}"
     try:
-        planning_started = time.monotonic()
-        prompt = f"用户需求：\n{request}"
+        prompt = request_prompt
         if overview:
             prompt += f"\n\n证据概览（仅供贴近资料，不得扩大范围）：\n{overview}"
-        plan = _plan_from(call(prompt, system_prompt=_PLAN_SYSTEM, purpose="planning_llm_calls"))
-        stage("planning", planning_started)
+        plan = _plan_from(structured_call(
+            prompt, system_prompt=_PLAN_SYSTEM, purpose="planning_llm_calls", retry_prompt=request_prompt,
+            retry_purpose="planning_transport_retry_calls",
+        ))
     except (ValueError, json.JSONDecodeError) as initial_error:
         try:
-            repaired = call(f"以下大纲 JSON 不符合格式：{initial_error}。请仅修复 JSON。\n用户需求：{request}", system_prompt=_PLAN_SYSTEM, purpose="planning_repair_calls")
+            repaired = call(f"以下大纲 JSON 不符合格式：{initial_error}。请仅修复 JSON。\n用户需求：{request}", system_prompt=_PLAN_SYSTEM, purpose="planning_repair_calls", stream=True)
             plan = _plan_from(repaired)
         except Exception as repair_error:  # noqa: BLE001
             raise ProposalGenerationError("planning", repair_error, detail=f"initial format error: {initial_error}") from repair_error
     except Exception as exc:  # noqa: BLE001
         raise ProposalGenerationError("planning", exc) from exc
+    stage("planning", planning_started)
 
     sections: dict[str, _SectionDraft] = {}
     for index, section in enumerate(plan.sections):
@@ -1553,7 +1590,7 @@ def generate_markdown_proposal(
                 "gate_code": "SCOPE_CONTENT_LEAKAGE",
                 "reason": ";".join(content_scope_errors),
                 "model_calls": sum(metrics[key] for key in (
-                    "planning_llm_calls", "planning_repair_calls", "section_writing_calls",
+                    "planning_llm_calls", "planning_repair_calls", "planning_transport_retry_calls", "section_writing_calls",
                     "section_reference_repair_calls", "review_calls", "review_repair_calls",
                     "section_revision_calls",
                 )),
@@ -1564,7 +1601,13 @@ def generate_markdown_proposal(
         review_started = time.monotonic()
         _apply_image_budget(sections, image_root, warnings, metrics["images"])
         readable, _assets = _render(plan, sections, image_root=image_root, request=request, preview=True)
-        review_raw = call(f"章节 ID：{[s.section_id for s in plan.sections]}\n完整方案（仅供审查，不得重写）：\n{readable}", system_prompt=_REVIEW_SYSTEM, purpose="review_calls")
+        review_prompt = (f"{request_prompt}\n章节 ID 与标题："
+                         f"{[(s.section_id, s.heading) for s in plan.sections]}\n完整方案（仅供审查，不得重写）：\n")
+        review_raw = structured_call(
+            review_prompt + readable, system_prompt=_REVIEW_SYSTEM, purpose="review_calls",
+            retry_prompt=review_prompt + readable.rsplit("\n## 来源与依据\n", 1)[0] + "\n请简洁输出审查 JSON。",
+            retry_purpose="review_transport_retry_calls",
+        )
         try:
             review = _review_from(review_raw, set(sections))
         except ReviewSchemaError as initial_error:
@@ -1578,6 +1621,7 @@ def generate_markdown_proposal(
                 f"{review_raw}",
                 system_prompt=_REVIEW_SYSTEM,
                 purpose="review_repair_calls",
+                stream=True,
             )
             review = _review_from(repaired, set(sections))
         metrics["review_items_received"] = review.items_received
@@ -1667,7 +1711,7 @@ def generate_markdown_proposal(
         metrics["sources"] = published["sources"]
     except Exception as exc:  # noqa: BLE001
         raise ProposalGenerationError("markdown_write", exc) from exc
-    metrics["total_generation_llm_calls"] = sum(metrics[key] for key in ("planning_llm_calls", "planning_repair_calls", "section_writing_calls", "section_reference_repair_calls", "review_calls", "review_repair_calls", "section_revision_calls"))
+    metrics["total_generation_llm_calls"] = sum(metrics[key] for key in ("planning_llm_calls", "planning_repair_calls", "planning_transport_retry_calls", "section_writing_calls", "section_reference_repair_calls", "review_calls", "review_repair_calls", "review_transport_retry_calls", "section_revision_calls"))
     metrics["stage_durations"]["docx_render"] = 0.0
     metrics["stage_durations"]["total"] = round(time.monotonic() - started, 6)
     status = "PASS" if not warnings else "DRAFT_WITH_WARNINGS"

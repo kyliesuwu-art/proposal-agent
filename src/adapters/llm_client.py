@@ -158,6 +158,30 @@ class LLMClient:
             raise
         return resp.choices[0].message.content or ""
 
+    def generate_stream_once(self, prompt: str, system_prompt: str = "") -> str:
+        """Read one complete streamed proposal response without exposing partial text."""
+        messages = [{"role": "system", "content": system_prompt}] if system_prompt else []
+        messages.append({"role": "user", "content": prompt})
+        parts = []
+        finish_reason = None
+        deadline = time.monotonic() + self._timeout_seconds
+        with self._client.chat.completions.create(model=self._model, messages=messages, stream=True) as stream:
+            for chunk in stream:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("DashScope stream exceeded the configured time budget")
+                if chunk.choices:
+                    choice = chunk.choices[0]
+                    if choice.delta.content:
+                        parts.append(choice.delta.content)
+                    if choice.finish_reason is not None:
+                        finish_reason = choice.finish_reason
+                        break
+        if finish_reason is None:
+            raise EOFError("DashScope stream closed before the completion event")
+        if finish_reason != "stop":
+            raise RuntimeError(f"DashScope stream could not complete: {finish_reason}")
+        return "".join(parts)
+
     def rewrite_query(self, need_description: str) -> dict:
         """把用户的方案需求描述改写成 1-3 个检索用 query，并尝试判断方案类型。
 

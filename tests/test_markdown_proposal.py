@@ -630,10 +630,76 @@ def test_uncaptioned_image_uses_page_heading_once_and_is_not_discarded() -> None
     assert markdown_proposal._caption(item, item.images[0]) == "源网荷储总体架构"
 
 
-def test_confirmation_checklist_always_contains_all_business_categories() -> None:
+def test_confirmation_checklist_only_contains_relevant_missing_inputs() -> None:
     grouped = markdown_proposal._confirmation_checklist("", ["变压器容量【待确认】"])
-    assert [heading for heading, _items in grouped] == [item[0] for item in markdown_proposal._CONFIRMATION_CATEGORIES]
-    assert all(items for _heading, items in grouped)
+    assert grouped == [("配电与并网", ["变压器容量【待确认】"])]
+    assert markdown_proposal._confirmation_checklist("按已提供的电价和投资预算编制方案。", []) == []
+
+
+def test_confirmation_checklist_preserves_project_specific_pending_details() -> None:
+    grouped = markdown_proposal._confirmation_checklist(
+        "按提供的投资预算实施。现场缺少配电电压。",
+        ["XF-MDB 备用回路与可用空间【待确认】[来源: survey.md, 第 2 页]",
+         "试运行期限尚未审批【待确认】"],
+    )
+    assert grouped == [
+        ("配电与并网", ["配电电压【待确认】"]),
+        ("本项目条件", ["XF-MDB 备用回路与可用空间【待确认】[来源: survey.md, 第 2 页]", "试运行期限尚未审批【待确认】"]),
+    ]
+
+
+def test_plan_and_review_retry_once_without_rewriting_completed_sections(tmp_path: Path) -> None:
+    class InterruptedLLM(FakeLLM):
+        def __init__(self):
+            super().__init__()
+            self.plans = []
+            self.reviews = []
+
+        def generate_stream_once(self, prompt, system_prompt=""):
+            if "规划助手" in system_prompt:
+                self.plans.append(prompt)
+                if len(self.plans) == 1:
+                    raise TimeoutError()
+                return PLAN
+            self.reviews.append(prompt)
+            if len(self.reviews) == 1:
+                raise EOFError()
+            return '{"issues":[]}'
+
+    llm = InterruptedLLM()
+    output = tmp_path / "proposal.md"
+    result = generate_markdown_proposal(
+        "建设工商业储能", output, llm=llm, retriever=_retriever([]), image_root=_image_root(tmp_path), return_result=True,
+    )
+    assert "证据概览" in llm.plans[0] and llm.plans[1] == "用户需求：\n建设工商业储能"
+    assert all("建设工商业储能" in prompt and "系统容量为430kWh" in prompt for prompt in llm.reviews)
+    assert "## 来源与依据" in llm.reviews[0] and "## 来源与依据" not in llm.reviews[1]
+    assert result.metrics["planning_transport_retry_calls"] == result.metrics["review_transport_retry_calls"] == 1
+    assert result.metrics["section_writing_calls"] == 3
+    assert result.metrics["total_generation_llm_calls"] == 7
+    assert "- 园区建设周期【待确认】" in output.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("stage", ["planning", "review"])
+def test_repeated_transport_failure_keeps_existing_artifacts(tmp_path: Path, stage: str) -> None:
+    class UnavailableLLM(FakeLLM):
+        failures = 0
+
+        def generate_stream_once(self, prompt, system_prompt=""):
+            if ("规划助手" in system_prompt) == (stage == "planning"):
+                self.failures += 1
+                raise TimeoutError()
+            return super().generate(prompt, system_prompt)
+
+    llm = UnavailableLLM()
+    output = tmp_path / "proposal.md"
+    output.write_text("previous draft", encoding="utf-8")
+    with pytest.raises(ProposalGenerationError) as error:
+        generate_markdown_proposal("建设工商业储能", output, llm=llm, retriever=_retriever([]), image_root=_image_root(tmp_path))
+    assert error.value.stage == stage and isinstance(error.value.cause, TimeoutError)
+    assert llm.failures == 2
+    assert output.read_text(encoding="utf-8") == "previous draft"
+    assert not output.with_name("proposal.sources.json").exists()
 
 
 def test_code_fallback_selects_three_preferred_images_when_llm_selects_none(tmp_path: Path) -> None:

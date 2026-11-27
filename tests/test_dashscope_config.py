@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -118,6 +120,32 @@ def test_invalid_base_url_is_rejected_before_client_creation(
     monkeypatch.setenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/api/v1")
     with pytest.raises(config.DashScopeConfigurationError, match="compatible-mode/v1"):
         config.dashscope_settings()
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_stream_requires_a_complete_response_and_ignores_reasoning(finished: bool) -> None:
+    def chunk(content, finish_reason=None):
+        return SimpleNamespace(choices=[SimpleNamespace(
+            delta=SimpleNamespace(content=content, reasoning_content="private reasoning"), finish_reason=finish_reason,
+        )])
+
+    chunks = [chunk(None), chunk('{"issues":'), chunk('[]}')]
+    if finished:
+        chunks.append(chunk(None, "stop"))
+
+    def create(**kwargs):
+        assert kwargs["stream"] is True and kwargs["model"] == "qwen-test"
+        return nullcontext(iter(chunks))
+
+    client = object.__new__(llm_client.LLMClient)
+    client._model = "qwen-test"
+    client._timeout_seconds = 12
+    client._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    if finished:
+        assert client.generate_stream_once("Review") == '{"issues":[]}'
+    else:
+        with pytest.raises(EOFError, match="completion event"):
+            client.generate_stream_once("Review")
 
 
 @pytest.mark.parametrize("value", ["zero", "0", "-1", "nan", "inf"])
