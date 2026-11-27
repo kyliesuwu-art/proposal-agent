@@ -23,7 +23,7 @@ uv run --locked python -m scripts.portfolio_eval build-index --offline --db outp
 uv run --locked python -m scripts.portfolio_eval retrieval --offline --db outputs/portfolio/offline-db --out outputs/portfolio/retrieval-offline.json
 ```
 
-报告 JSON 包含语料和题集哈希、逐题排名以及分题类指标。[运行方式](../README.md#用合成资料真实生成)
+报告 JSON 包含语料和题集哈希、逐题排名以及分题类指标。[真实生成和评估复现](ARCHITECTURE.md#从案例页到真实生成)
 
 ## 真实向量检索
 
