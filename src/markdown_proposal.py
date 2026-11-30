@@ -113,10 +113,11 @@ class ReviewParseResult:
 
 
 class ReviewSchemaError(ValueError):
-    """A schema error whose repairability is explicit to the review workflow."""
+    """An invalid review response, with item positions when the list is readable."""
 
-    def __init__(self, message: str, *, repairable: bool) -> None:
-        self.repairable = repairable
+    def __init__(self, message: str, *, items: list | None = None, invalid_indices: tuple[int, ...] = ()) -> None:
+        self.items = items
+        self.invalid_indices = invalid_indices
         super().__init__(message)
 
 
@@ -154,6 +155,7 @@ _WRITE_SYSTEM = """你是技术方案撰写助手。只输出当前章节正文�
 只能使用给出的证据；技术参数必须有证据 ID [S数字] 支持。只能引用允许的 [S数字]，不能输出文件名、页码、cache 路径或图片路径。图片只能用允许的 [IMG数字]，仅在确有帮助处插入。资料不足写【待确认】。
 必须明确区分：用户输入条件、当前项目已知事实、地方政策参考、同类案例数据、产品能力资料、设计建议和待确认内容。不要生成“待确认项”独立章节、同名标题或加粗的“待确认内容/事项/明确内容”视觉标题；系统会在文末统一汇总，只在相关正文中标记具体待确认事实。异地政策只能称为政策参考，案例参数只能称为案例数据，产品能力只能称为可选能力；行业标准适用性须结合最终系统和并网条件确认。案例的总投资、分项金额或报价明细最多作为一句“案例参考，需独立测算”，不得写入本项目投资估算主体。设计建议必须以“【设计建议】”“建议”“可考虑”或“是否采用需结合待确认参数论证”明确标记，不能把建议、资料能力或案例经验写成本项目既定参数或承诺。除非用户明确要求或与本项目能源计量、负荷调控有直接必要联系且有证据支持，不得扩展停车、车位、租户缴费、物业预付费、水表管理或普通智慧楼宇功能。"""
 _REVIEW_SYSTEM = """审查完整技术方案。只输出 JSON：{issues:[{affected_section_ids,issue_type,description,revision_instruction,severity}]}。
+每条意见必须填写五个字段。affected_section_ids 必须是章节清单中实际 ID 组成的非空数组，其余字段为非空字符串。没有意见时返回 {"issues":[]}。
 检查遗漏、重复、无证据参数、无关引用、矛盾、空话、应标待确认的结论及无关图片；不要重写正文。
 待确认项必须服务于本次需求，检查正文有没有把已知条件变成待确认事项，或把其他项目事实当成本项目结论。
 特别检查 policy_scope_leakage、case_as_project_fact、product_capability_as_committed、unsupported_project_assumption、standard_applicability_unclear：不得把异地政策、同类案例、产品手册能力或未确认标准适用性写成本项目事实、指标或承诺。案例中的总投资、分项金额或报价明细不得成为“本项目投资估算”主体；最多保留一句“案例参考，需独立测算”，其余删除。还要检查 cross_section_repetition、terminology_inconsistency、transition_break、contradiction、section_boundary_violation、conclusion_mismatch，及 scope_drift（用户未要求的物业、停车、租户收费、水表、预付费或普通智慧楼宇功能应删除或收缩）、uncited_knowledge_fact、unmarked_design_advice 与待确认视觉伪标题；发现时必须给出受影响章节、严重程度和可执行指令。"""
@@ -217,43 +219,63 @@ def _plan_from(raw: str) -> ProposalPlan:
     return ProposalPlan(title.strip(), planned)
 
 
-def _review_from(raw: str, valid_sections: set[str]) -> ReviewParseResult:
+def _review_items(raw: str) -> list:
     try:
         issues = _json(raw).get("issues")
     except ValueError as exc:
-        raise ReviewSchemaError(str(exc), repairable=True) from exc
+        raise ReviewSchemaError(str(exc)) from exc
     if not isinstance(issues, list):
-        raise ReviewSchemaError("审查结果必须包含 issues 列表", repairable=True)
+        raise ReviewSchemaError("审查结果必须包含 issues 列表")
+    return issues
+
+
+_REVIEW_ADVISORY_SEVERITIES = {"advisory", "info", "warning"}
+
+
+def _parse_review_items(issues: list, valid_sections: set[str], *, required_indices: tuple[int, ...] = ()) -> ReviewParseResult:
     parsed: list[ReviewIssue] = []
     warnings: list[str] = []
+    invalid: list[int] = []
+    invalid_details: list[str] = []
     skipped_advisory = 0
     for index, item in enumerate(issues):
         affected = item.get("affected_section_ids") if isinstance(item, dict) else None
-        if affected is None and isinstance(item, dict) and item.get("section_id") in valid_sections:
-            affected = [item["section_id"]]
+        section_id = item.get("section_id") if isinstance(item, dict) else None
+        if affected is None and isinstance(section_id, str) and section_id in valid_sections:
+            affected = [section_id]
         instruction = item.get("revision_instruction", item.get("instruction")) if isinstance(item, dict) else None
         description = item.get("description", instruction) if isinstance(item, dict) else None
         severity = item.get("severity", "warning") if isinstance(item, dict) else None
         explicit_severity = item.get("severity") if isinstance(item, dict) else None
         valid = (isinstance(item, dict) and isinstance(affected, list) and bool(affected)
-                 and all(section in valid_sections for section in affected)
+                 and all(isinstance(section, str) and section in valid_sections for section in affected)
                  and isinstance(item.get("issue_type"), str) and bool(item["issue_type"].strip())
                  and isinstance(instruction, str) and bool(instruction.strip())
                  and isinstance(description, str) and bool(description.strip())
-                 and isinstance(severity, str) and bool(severity.strip()))
+                 and isinstance(severity, str) and bool(severity.strip())
+                 and (index not in required_indices or severity.strip().lower() not in _REVIEW_ADVISORY_SEVERITIES))
         if not valid:
             keys = sorted(item) if isinstance(item, dict) else []
             normalized_severity = explicit_severity.strip().lower() if isinstance(explicit_severity, str) else ""
             detail = f"index={index}; fields={','.join(keys) or 'non_object'}"
             # Only an explicitly classified advisory item may be omitted.  An
             # unknown, blocking, or critical issue must fail visibly instead.
-            if normalized_severity in {"advisory", "info", "warning"}:
+            if index not in required_indices and normalized_severity in _REVIEW_ADVISORY_SEVERITIES:
                 skipped_advisory += 1
                 warnings.append(f"review_advisory_item_skipped：{detail}")
                 continue
-            raise ReviewSchemaError(f"审查问题字段不符合要求 ({detail})", repairable=False)
+            invalid.append(index)
+            invalid_details.append(detail)
+            continue
         parsed.append(ReviewIssue(list(dict.fromkeys(affected)), item["issue_type"], description, instruction, severity))
+    if invalid:
+        raise ReviewSchemaError(f"审查问题字段不符合要求 ({'; '.join(invalid_details)})",
+                                items=issues, invalid_indices=tuple(invalid))
     return ReviewParseResult(parsed, len(issues), skipped_advisory, warnings)
+
+
+def _review_from(raw: str, valid_sections: set[str]) -> ReviewParseResult:
+    return _parse_review_items(_review_items(raw), valid_sections)
 
 
 def _evidence_role(hit: SearchHit) -> str:
@@ -1611,19 +1633,39 @@ def generate_markdown_proposal(
         try:
             review = _review_from(review_raw, set(sections))
         except ReviewSchemaError as initial_error:
-            if not initial_error.repairable:
-                raise
             metrics["review_repair_attempted"] = True
             warnings.append(f"review_format_repair_attempted：{type(initial_error).__name__}")
+            repair_request = "请仅按既定 JSON schema 修复格式，保留所有审查结论。"
+            repair_input = review_raw
+            if initial_error.items is not None:
+                repair_input = json.dumps(
+                    [initial_error.items[index] for index in initial_error.invalid_indices], ensure_ascii=False,
+                )
+                repair_request = (
+                    "仅修复下列问题，每条按原顺序返回一个 issues 条目，不得省略、合并或降低严重程度。"
+                    "保留已有审查结论，根据方案和章节清单补齐字段；无法定位时不要猜测章节。"
+                    "未提供严重程度时使用 error。\n" + review_prompt + readable + "\n"
+                )
             repaired = call(
-                f"上次审查 JSON 无法解析或顶层结构不符合要求（{initial_error}）。"
-                "请仅按既定 JSON schema 修复格式，保留所有有效审查结论。\n原始审查输出：\n"
-                f"{review_raw}",
+                f"上次审查输出不符合要求（{initial_error}）。{repair_request}\n待修复的审查输出：\n{repair_input}",
                 system_prompt=_REVIEW_SYSTEM,
                 purpose="review_repair_calls",
                 stream=True,
             )
-            review = _review_from(repaired, set(sections))
+            repaired_items = _review_items(repaired)
+            if initial_error.items is not None:
+                if len(repaired_items) != len(initial_error.invalid_indices):
+                    raise ReviewSchemaError("修复后的审查问题数量与待修复条目不一致")
+                original_items = initial_error.items.copy()
+                for index, item in zip(initial_error.invalid_indices, repaired_items):
+                    original = original_items[index]
+                    severity = original.get("severity") if isinstance(original, dict) else None
+                    if isinstance(item, dict) and isinstance(severity, str) and severity.strip():
+                        item = {**item, "severity": severity}
+                    original_items[index] = item
+                review = _parse_review_items(original_items, set(sections), required_indices=initial_error.invalid_indices)
+            else:
+                review = _parse_review_items(repaired_items, set(sections))
         metrics["review_items_received"] = review.items_received
         metrics["review_items_valid"] = len(review.issues)
         metrics["review_items_skipped_advisory"] = review.items_skipped_advisory

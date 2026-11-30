@@ -540,7 +540,7 @@ def test_review_rejects_malformed_critical_item_without_silent_skip() -> None:
     raw = json.dumps({"issues": [{"severity": "critical", "issue_type": "contradiction"}]}, ensure_ascii=False)
     with pytest.raises(markdown_proposal.ReviewSchemaError, match="审查问题字段不符合要求") as exc_info:
         markdown_proposal._review_from(raw, {"s1"})
-    assert exc_info.value.repairable is False
+    assert exc_info.value.invalid_indices == (0,)
 
 
 def test_review_json_gets_one_format_repair_and_records_metrics(tmp_path: Path) -> None:
@@ -567,6 +567,71 @@ def test_review_json_gets_one_format_repair_and_records_metrics(tmp_path: Path) 
     assert result.metrics["review_repair_attempted"] is True
     assert result.metrics["review_repair_calls"] == 1
     assert result.metrics["review_items_received"] == 0
+
+
+@pytest.mark.parametrize("repair_outcome", ["valid", "dropped", "still_invalid", "downgraded"])
+def test_review_repairs_invalid_items_without_losing_valid_feedback(tmp_path: Path, repair_outcome: str) -> None:
+    original_issues = [
+        {"section_id": "configuration", "issue_type": "clarity", "instruction": "保留原有容量依据"},
+        {"affected_section_ids": [{}], "issue_type": "contradiction", "severity": "critical"},
+        {"section_id": [], "issue_type": "clarity", "instruction": "核对项目目标"},
+    ]
+    repaired_issues = [
+        {"affected_section_ids": ["implementation"], "issue_type": "contradiction",
+         "description": "实施周期有冲突", "revision_instruction": "核对实施周期", "severity": "critical"},
+        {"affected_section_ids": ["overview"], "issue_type": "clarity", "description": "项目目标需核对",
+         "revision_instruction": "核对项目目标", "severity": "error"},
+    ]
+    if repair_outcome == "dropped":
+        repaired_issues.pop()
+    elif repair_outcome == "still_invalid":
+        repaired_issues[0]["affected_section_ids"] = ["missing"]
+    elif repair_outcome == "downgraded":
+        repaired_issues[1]["severity"] = "warning"
+
+    class ItemRepairLLM(FakeLLM):
+        def __init__(self) -> None:
+            super().__init__()
+            self.reviews = []
+            self.revisions = []
+
+        def generate(self, prompt, system_prompt=""):
+            if "审查完整" in system_prompt:
+                self.reviews.append(prompt)
+                items = original_issues if len(self.reviews) == 1 else repaired_issues
+                return json.dumps({"issues": items}, ensure_ascii=False)
+            if "只输出修订后的" in system_prompt:
+                self.revisions.append(prompt)
+                return "有关参数【待确认】。"
+            return super().generate(prompt, system_prompt)
+
+    llm = ItemRepairLLM()
+    output = tmp_path / "proposal.md"
+
+    def run():
+        return generate_markdown_proposal("建设工商业储能", output, llm=llm,
+                                          retriever=_retriever([]), image_root=_image_root(tmp_path), return_result=True)
+
+    if repair_outcome == "valid":
+        result = run()
+        assert result.metrics["review_repair_calls"] == 1
+        assert result.metrics["review_items_valid"] == 3
+        assert result.quality_status == "DRAFT_WITH_WARNINGS" and output.exists()
+        assert "保留原有容量依据" in llm.revisions[0]
+        assert "核对实施周期" in llm.revisions[1]
+        assert "核对项目目标" in llm.revisions[2]
+    else:
+        with pytest.raises(ProposalGenerationError) as exc_info:
+            run()
+        assert exc_info.value.stage == "review"
+        assert isinstance(exc_info.value.cause, markdown_proposal.ReviewSchemaError)
+        assert not llm.revisions and not output.exists()
+        assert not output.with_suffix(".sources.json").exists()
+
+    assert len(llm.reviews) == 2
+    repair_prompt = llm.reviews[1]
+    assert "实施安排" in repair_prompt and "核对项目目标" in repair_prompt
+    assert "保留原有容量依据" not in repair_prompt
 
 
 def test_nonfatal_quality_warning_keeps_markdown_and_pass_has_no_notice(tmp_path: Path) -> None:

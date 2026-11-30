@@ -275,3 +275,9 @@ The Word renderer's table parser now keeps data rows containing hyphens (for exa
 Decision: Move the deterministic Markdown-to-slide-plan functions into `src/pptx_plan.py`. Keep `src/render_pptx.py` as the existing import path for callers while it owns drawing, validation, layout audit and publication. The plan module has no PowerPoint runtime dependency or database/LLM access.
 
 Impact: Readers can study content planning separately from file rendering. The CLI and existing imports retain their behavior; offline PPTX and full-suite tests are required before publication.
+
+## 2026-11 — Bounded repair for malformed review items
+
+Allow one schema repair when a full-document review returns malformed items that cannot be skipped as explicitly advisory. Send the affected items with the proposal and the valid section IDs. Keep the other items and any original severity, and require one valid replacement per affected item. A missing or still-invalid replacement stops generation at `review` before publication.
+
+This covers the failure class seen in the portfolio handover case. Offline tests cover successful recovery and rejection of incomplete repairs. Live-model acceptance is still pending.
