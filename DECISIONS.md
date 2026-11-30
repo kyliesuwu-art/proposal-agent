@@ -281,3 +281,9 @@ Impact: Readers can study content planning separately from file rendering. The C
 Allow one schema repair when a full-document review returns malformed items that cannot be skipped as explicitly advisory. Send the affected items with the proposal and the valid section IDs. Keep the other items and any original severity, and require one valid replacement per affected item. A missing or still-invalid replacement stops generation at `review` before publication.
 
 This covers the failure class seen in the portfolio handover case. Offline tests cover successful recovery and rejection of incomplete repairs. Live-model acceptance is still pending.
+
+## 2026-11 — Quantities and confirmation items when evidence is limited
+
+When all section retrievals are empty, block publication if the final Markdown contains recognized quantities absent from the request or fails to label them as user inputs. The check covers common time, percentage, and engineering units. It does not determine whether a citation supports a claim in drafts that have retrieved evidence.
+
+Build the checklist from explicit markers and clear uncertainty statements such as unmeasured values and pending approvals. Deduplicate common wording variants while preserving asset qualifiers and preferring an item with a source citation. Preserve the existing checklist for a complete set of user-specified missing inputs.

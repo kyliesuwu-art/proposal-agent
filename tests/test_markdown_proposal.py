@@ -280,6 +280,7 @@ def test_confirmation_items_remove_empty_generic_and_duplicate_but_keep_specific
         "园区面积和负荷曲线需确认【待确认】。",
         "变压器容量及配电电压需确认【待确认】。",
         "【待确认】。",
+        "目前无法直接确定【待确认】。",
     ])
     assert _confirmation_items(body) == [
         "园区面积和负荷曲线需确认【待确认】",
@@ -711,6 +712,63 @@ def test_confirmation_checklist_preserves_project_specific_pending_details() -> 
         ("配电与并网", ["配电电压【待确认】"]),
         ("本项目条件", ["XF-MDB 备用回路与可用空间【待确认】[来源: survey.md, 第 2 页]", "试运行期限尚未审批【待确认】"]),
     ]
+
+
+def test_final_checklist_recovers_unmarked_status_and_merges_equivalent_terms(tmp_path: Path) -> None:
+    class PendingStatusLLM(FakeLLM):
+        def generate(self, prompt, system_prompt=""):
+            if "审查完整" in system_prompt:
+                return '{"issues":[]}'
+            if "当前章节：项目概述" in prompt:
+                return "配电柜备用回路数未实测[S1]。屋顶通信线缆的实际长度尚待现场测量[S1]。"
+            if "当前章节：系统配置" in prompt:
+                return "配电柜可用回路数量目前无法确定【待确认】。屋顶通信线缆长度无法确定【待确认】。"
+            if "当前章节：实施安排" in prompt:
+                return "地下室通信线缆长度无法确定【待确认】，本项目试运行具体时长尚未审批。试运行期限【待确认】。"
+            return super().generate(prompt, system_prompt)
+
+    output, _calls = _generate(tmp_path, PendingStatusLLM())
+    checklist = output.read_text(encoding="utf-8").split("## 待确认项\n", 1)[1].split("## 来源与依据", 1)[0]
+    assert [line for line in checklist.splitlines() if line.startswith("- ")] == [
+        "- 配电柜备用回路数未实测【待确认】[来源: 历史方案.pdf, 第 12 页]",
+        "- 屋顶通信线缆的实际长度尚待现场测量【待确认】[来源: 历史方案.pdf, 第 12 页]",
+        "- 地下室通信线缆长度无法确定【待确认】",
+        "- 本项目试运行具体时长尚未审批【待确认】",
+    ]
+
+
+@pytest.mark.parametrize("fabricated", ["青桥试运行3个月，准确率达到95%。", "试运行三个月。", "数据准确率达９５％。"])
+def test_empty_retrieval_rejects_unsupported_quantities_before_publication(tmp_path: Path, fabricated: str) -> None:
+    class EmptyIndexLLM(FakeLLM):
+        def generate(self, prompt, system_prompt=""):
+            if "审查完整" in system_prompt:
+                return '{"issues":[]}'
+            if "只输出当前章节正文" in system_prompt:
+                return fabricated if "当前章节：实施安排" in prompt else "具体设备参数【待确认】。"
+            return super().generate(prompt, system_prompt)
+
+    progress = []
+    output = tmp_path / "proposal.md"
+    with pytest.raises(ProposalGenerationError, match="empty_retrieval_unsupported_quantity") as exc_info:
+        generate_markdown_proposal(
+            "编写配电方案", output, llm=EmptyIndexLLM(),
+            retriever=lambda queries: QueryResult("", queries, [], "", []), image_root=_image_root(tmp_path),
+            progress=lambda stage, details: progress.append((stage, details)),
+        )
+
+    assert exc_info.value.stage == "quality_gate"
+    assert not output.exists() and not output.with_suffix(".sources.json").exists()
+    gate = next(details for stage, details in progress if stage == "quality_gate")
+    assert any(check["rule"] == "empty_retrieval_unsupported_quantity" for check in gate["quality_gate_failed_checks"])
+    assert fabricated not in str(gate)
+
+
+def test_empty_retrieval_quantity_gate_allows_labeled_user_input_and_ordinals() -> None:
+    errors = markdown_proposal._empty_retrieval_quantity_errors
+    request = "用户要求试运行30天，按配电柜 XF-3A 分阶段实施。"
+    assert not errors("1. 第3天检查 XF-3A。用户输入条件：试运行 ３０ 天。", request)
+    assert errors("试运行30天。", request)
+    assert errors("用户输入条件：试运行10–30天。", request)
 
 
 def test_plan_and_review_retry_once_without_rewriting_completed_sections(tmp_path: Path) -> None:

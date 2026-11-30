@@ -9,6 +9,7 @@ import re
 import shutil
 import tempfile
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -170,11 +171,23 @@ _BAD_IMAGE_ESCAPE_RE = re.compile(r"!\[[^\]]*\]\\\(")
 _BAD_LIST_ESCAPE_RE = re.compile(r"^\s*\d+\\\.\s+", re.M)
 _BAD_UNORDERED_LIST_ESCAPE_RE = re.compile(r"^\s*\\-\s+", re.M)
 _BAD_DOUBLE_BOLD_RE = re.compile(r"\*\*\\\*\\\*.+?\\\*\\\*\*\*")
-_CONFIRM_RE = re.compile(r"[^\n。！？；]*【待确认】[^\n。！？；]*[。！？；]?")
+_PENDING_STATUS = r"(?:均|仍|尚)?(?:未实测|未审批|待现场测量|(?:目前)?无法(?:直接)?确定)"
+_PENDING_CLAUSE_RE = re.compile(
+    rf"(?P<subject>[^【】]+?)(?P<status>{_PENDING_STATUS})(?:【待确认】)?"
+    rf"(?P<source>(?:\s*\[来源:[^\]]+\])*)\s*$"
+)
+_CONFIRMATION_CLAUSE_RE = re.compile(r"(?:\[来源:[^\]]+\]|(?!\[来源:)[^，,。！？；\n])+")
 _CONFIRMATION_PSEUDO_LABEL_RE = re.compile(
     r"(?m)^\s*(?:[-*+]\s+)?\*\*(?:待确认|待明确)(?:内容|事项)\*\*\s*[:：]?\s*"
 )
 _VISIBLE_SOURCE_RE = re.compile(r"\[来源:\s*([^,\]]+?),\s*第\s*(\d+)\s*页\]")
+_QUANTITY_NUMBER = r"(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+)"
+_UNSOURCED_QUANTITY_RE = re.compile(
+    rf"(?<![第a-z\d._-])(?:{_QUANTITY_NUMBER}\s*[-–—~至到]\s*)?{_QUANTITY_NUMBER}\s*"
+    r"(?:%|个百分点|个月|个星期|个小时|个工作日|工作日|分钟|小时|星期|周|天|日|月|年"
+    r"|(?:kWh|MWh|kW|MW|kVA|kV|V|A|mm|km)(?![a-z])|米|万元)",
+    re.I,
+)
 
 
 def _json(raw: str) -> dict:
@@ -415,7 +428,10 @@ def _evidence_prompt(evidence: list[EvidenceItem], images: dict[str, tuple[Evide
     lines = [f"[{item.evidence_id}] 证据角色：{item.role}；文件：{_display_name(item.file_name)}；页码：{item.page_number}\n正文：{item.text}" for item in evidence]
     for image_id, (item, image) in images.items():
         lines.append(f"[{image_id}] 图注：{_caption(item, image)}；来源：{_display_name(item.file_name)}，第{item.page_number}页")
-    return "\n\n".join(lines) or "（没有可用证据；必须使用【待确认】。）"
+    return "\n\n".join(lines) or (
+        "（没有可用证据；案例数值、技术参数和指标只标记【待确认】，不要填写推测数值。"
+        "仅可复述用户明确给出的具体数值，并在同一句标明用户输入条件。）"
+    )
 
 
 def _normalise_markdown(text: str) -> str:
@@ -781,6 +797,20 @@ def _role_and_scope_errors(sections: dict[str, _SectionDraft]) -> list[str]:
     return [*errors, *_scope_content_errors(sections)]
 
 
+def _empty_retrieval_quantity_errors(markdown: str, request: str) -> list[str]:
+    def quantities(text: str) -> set[str]:
+        normalized = unicodedata.normalize("NFKC", text)
+        return {re.sub(r"\s+", "", match.group()).casefold() for match in _UNSOURCED_QUANTITY_RE.finditer(normalized)}
+
+    supplied = quantities(request)
+    latin_and_chinese_sentences = re.split(r"[。！？；;\n]|\.(?!\d)", markdown)
+    for sentence in latin_and_chinese_sentences:
+        numbers = quantities(sentence)
+        if numbers and (not numbers <= supplied or "用户输入条件" not in sentence):
+            return ["empty_retrieval_unsupported_quantity：无检索资料时，具体量值必须明确来自用户输入条件"]
+    return []
+
+
 def _deduplicate_selected_image_markers(sections: dict[str, _SectionDraft], telemetry: dict) -> None:
     """Keep one selected image marker per owning section without asking the LLM."""
     removed = 0
@@ -868,24 +898,28 @@ def _extract_confirmation_section(body: str) -> tuple[str, str]:
 
 
 def _confirmation_items(body: str) -> list[str]:
-    items: list[str] = []
-    for match in _CONFIRM_RE.findall(body):
-        item = re.sub(r"\*\*", "", match)
-        item = re.sub(r"^\s*(?:[-*+]\s+|\d+[.]\s+)", "", item)
-        item = re.sub(r"^(?:(?:待确认|待明确)(?:内容|事项)?|待确认项)\s*[:：]", "", item.strip())
+    items: dict[str, str] = {}
+    for clause in _CONFIRMATION_CLAUSE_RE.findall(body):
+        item = clause.replace("**", "").strip()
+        item = re.sub(r"^(?:[-*+]\s+|\d+[.]\s+)", "", item)
+        item = re.sub(r"^(?:待确认|待明确)(?:内容|事项|项)?\s*[:：]", "", item)
+        if pending := _PENDING_CLAUSE_RE.fullmatch(item):
+            item = f"{pending['subject']}{pending['status']}【待确认】{pending['source']}"
+        if "【待确认】" not in item:
+            continue
         item = re.sub(r"\s+", " ", item).strip(" -；。")
         subject = _VISIBLE_CITATION_RE.sub("", item).replace("【待确认】", "").strip(" ：:，,。")
-        if (not subject
-                or re.fullmatch(r"(?:具体)?(?:参数|内容|事项)(?:待确认|需确认)?", subject)):
+        if not subject or re.fullmatch(rf"{_PENDING_STATUS}|(?:具体)?(?:参数|内容|事项)(?:待确认|需确认)?", subject):
             continue
-        key = re.sub(r"[【】待确认\s，,。：:；;]", "", item)
-        duplicate = next((old for old in items if key in re.sub(r"[【】待确认\s，,。：:；;]", "", old)
-                          or re.sub(r"[【】待确认\s，,。：:；;]", "", old) in key), None)
-        if duplicate is None:
-            items.append(item)
-        elif len(key) > len(re.sub(r"[【】待确认\s，,。：:；;]", "", duplicate)):
-            items[items.index(duplicate)] = item
-    return items
+        key = re.sub(rf"(?:{_PENDING_STATUS}|需确认|待确认)$", "", subject).strip()
+        key = re.sub(r"^本项目的?\s*", "", key)
+        key = re.sub(r"试运行(?:具体)?(?:时长|期限)", "试运行期限", key)
+        key = re.sub(r"线缆(?:的)?(?:实际)?长度", "线缆长度", key)
+        key = re.sub(r"((?:配电柜|柜体)的?)(?:备用|可用)回路(?:数量|数)", r"\1可用回路数", key)
+        key = re.sub(r"\s+", "", key)
+        if key not in items or (_VISIBLE_CITATION_RE.search(item) and not _VISIBLE_CITATION_RE.search(items[key])):
+            items[key] = item
+    return list(items.values())
 
 
 def _confirmation_section_items(body: str) -> list[str]:
@@ -1243,6 +1277,9 @@ def _quality_gate_diagnostics(
         {"rule": "role_and_scope_errors", "expected": 0,
          "actual": len([item for item in fatal_errors if item.startswith(role_prefixes)]),
          "passed": not any(item.startswith(role_prefixes) for item in fatal_errors)},
+        {"rule": "empty_retrieval_unsupported_quantity", "expected": False,
+         "actual": any(item.startswith("empty_retrieval_unsupported_quantity") for item in fatal_errors),
+         "passed": not any(item.startswith("empty_retrieval_unsupported_quantity") for item in fatal_errors)},
         {"rule": "image_pipeline_failure", "expected": False,
          "actual": any(item.startswith("image_pipeline_failure") for item in fatal_errors),
          "passed": not any(item.startswith("image_pipeline_failure") for item in fatal_errors)},
@@ -1700,6 +1737,8 @@ def generate_markdown_proposal(
         metrics["images"].update(placement)
         warnings.extend(gate_warnings)
         fatal_errors = _role_and_scope_errors(sections)
+        if not any(draft.evidence for draft in sections.values()):
+            fatal_errors.extend(_empty_retrieval_quantity_errors(markdown, request))
         fatal_errors.extend(
             f"document_structure_invariant：{warning}"
             for warning in gate_warnings
