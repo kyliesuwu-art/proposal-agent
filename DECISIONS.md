@@ -291,3 +291,9 @@ Build the checklist from explicit markers and clear uncertainty statements such 
 ## 2026-12 — Preserve quantity values and sentence attribution when retrieval is empty
 
 Recognize signed values, thousands separators and the `百分之` form in the empty-retrieval quantity check. Normalize full-width characters before splitting sentences, and enforce the user-input label on both sides of Chinese and ASCII sentence punctuation. Preserve the sign and full magnitude when comparing values with the request. Ordinal day labels and model identifiers such as `XF-3A` remain outside this check.
+
+## 2026-12 — Check cited quantities before publishing a proposal
+
+Run a deterministic check on the final section text after revisions while section-local evidence IDs are still available. Each recognized quantity in a cited sentence or table row must occur in the extracted text or title of a page cited there. Compare the normalized value and unit, and keep user-input quantities in separate statements. A missing value fails the quality gate before publishing Markdown or its source sidecar. Diagnostics contain the rule code without storing the claim or page contents.
+
+This is a text match for cited quantities. Unit conversions, whether a value belongs to the stated equipment or project, and semantic support for qualitative claims still require evidence review.

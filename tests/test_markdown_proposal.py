@@ -796,6 +796,58 @@ def test_empty_retrieval_quantity_gate_preserves_numeric_values_across_formats()
     assert errors("用户输入条件：准确率百分之九十五点五。", "准确率百分之九十五。")
 
 
+@pytest.mark.parametrize(("revised_body", "accepted"), [
+    ("额定容量为 **４３０** kWh。[S1]", True),
+    ("容量为430kWh，母线电压10kV [S1][S2]。", True),
+    ("| 容量 | 430kWh。后续另行核查 | [S1] |", True),
+    ("容量为430kWh。[S2]", False),
+    ("| 容量 | **４３０** kWh。后续另行核查 | [S2] |", False),
+    ("容量为430kWh。[S2]。母线电压10kV。[S1][S2]", False),
+    ("容量为430kWh。[S1] 容量上调至500kWh [S1]。", False),
+    ("青桥试运行3个月。[S2]", False),
+])
+def test_cited_quantities_must_appear_on_pages_cited_by_the_final_sentence(
+    tmp_path: Path, revised_body: str, accepted: bool,
+) -> None:
+    class RevisedCitationLLM(FakeLLM):
+        def generate(self, prompt, system_prompt=""):
+            if "只输出修订后的" in system_prompt:
+                return revised_body
+            if "当前章节：系统配置" in prompt:
+                return "系统容量430kWh。[S1]"
+            return super().generate(prompt, system_prompt)
+
+    base_retriever = _retriever([])
+
+    def retrieve(queries: list[str]) -> QueryResult:
+        result = base_retriever(queries)
+        if queries == ["储能容量"]:
+            result.hits.append(SearchHit("青桥案例.md", 2, "青桥记录", "母线电压为10kV，试运行30天。", 0.2))
+        return result
+
+    output = tmp_path / "proposal.md"
+    progress = []
+
+    def generate() -> None:
+        generate_markdown_proposal(
+            "建设工商业储能", output, llm=RevisedCitationLLM(), retriever=retrieve,
+            image_root=_image_root(tmp_path), progress=lambda stage, details: progress.append((stage, details)),
+        )
+
+    if accepted:
+        generate()
+        assert output.is_file() and output.with_suffix(".sources.json").is_file()
+        return
+
+    with pytest.raises(ProposalGenerationError, match="cited_quantity_missing_from_source") as error:
+        generate()
+    assert error.value.stage == "quality_gate"
+    assert not output.exists() and not output.with_suffix(".sources.json").exists()
+    gate = next(details for stage, details in progress if stage == "quality_gate")
+    assert any(check["rule"] == "cited_quantity_missing_from_source" for check in gate["quality_gate_failed_checks"])
+    assert revised_body not in str(gate) and "青桥案例.md" not in str(gate)
+
+
 def test_plan_and_review_retry_once_without_rewriting_completed_sections(tmp_path: Path) -> None:
     class InterruptedLLM(FakeLLM):
         def __init__(self):

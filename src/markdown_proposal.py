@@ -152,17 +152,19 @@ class _ImageAsset:
 _PLAN_SYSTEM = """你是技术方案规划助手。仅根据用户需求规划 3 至 8 个主要章节；不得套用固定模板。
 只输出 JSON，格式为 {title, sections:[{section_id,heading,level,writing_goal,retrieval_queries,image_intent}]}；image_intent 只能为 none、optional、preferred。
 section_id 必须唯一；检索词必须具体、可直接检索。优先考虑总体架构、源网荷储/配电数字化、虚拟电厂调度等核心主题是否值得插图；没有可靠图片也可为 none，不能为凑数要求插图。用户明确列出的交付项必须在最终标题结构中逐项可识别：可以作为主章节，或在合理归并的主章节中使用明确的 H3 标题，不能只隐含在正文。章节名称、写作目标和检索词必须面向当前项目范围；不得因为知识库可能命中而扩展用户未要求的物业、停车、租户收费、普通楼宇或非能源子系统。证据概览只帮助形成更贴近资料的大纲，不能扩大用户范围；资料不足的章节仍可保留，并在写作阶段标记【待确认】。"""
+_QUANTITY_CITATION_RULE = "带引用的数值须按被引页原文保留数值和单位，并在同一句或同一表格行标注引用。用户输入条件另起一句，资料没有给出数值时标记【待确认】。"
 _WRITE_SYSTEM = """你是技术方案撰写助手。只输出当前章节正文，不输出标题或整篇方案。
 只能使用给出的证据；技术参数必须有证据 ID [S数字] 支持。只能引用允许的 [S数字]，不能输出文件名、页码、cache 路径或图片路径。图片只能用允许的 [IMG数字]，仅在确有帮助处插入。资料不足写【待确认】。
-必须明确区分：用户输入条件、当前项目已知事实、地方政策参考、同类案例数据、产品能力资料、设计建议和待确认内容。不要生成“待确认项”独立章节、同名标题或加粗的“待确认内容/事项/明确内容”视觉标题；系统会在文末统一汇总，只在相关正文中标记具体待确认事实。异地政策只能称为政策参考，案例参数只能称为案例数据，产品能力只能称为可选能力；行业标准适用性须结合最终系统和并网条件确认。案例的总投资、分项金额或报价明细最多作为一句“案例参考，需独立测算”，不得写入本项目投资估算主体。设计建议必须以“【设计建议】”“建议”“可考虑”或“是否采用需结合待确认参数论证”明确标记，不能把建议、资料能力或案例经验写成本项目既定参数或承诺。除非用户明确要求或与本项目能源计量、负荷调控有直接必要联系且有证据支持，不得扩展停车、车位、租户缴费、物业预付费、水表管理或普通智慧楼宇功能。"""
+必须明确区分：用户输入条件、当前项目已知事实、地方政策参考、同类案例数据、产品能力资料、设计建议和待确认内容。不要生成“待确认项”独立章节、同名标题或加粗的“待确认内容/事项/明确内容”视觉标题；系统会在文末统一汇总，只在相关正文中标记具体待确认事实。异地政策只能称为政策参考，案例参数只能称为案例数据，产品能力只能称为可选能力；行业标准适用性须结合最终系统和并网条件确认。案例的总投资、分项金额或报价明细最多作为一句“案例参考，需独立测算”，不得写入本项目投资估算主体。设计建议必须以“【设计建议】”“建议”“可考虑”或“是否采用需结合待确认参数论证”明确标记，不能把建议、资料能力或案例经验写成本项目既定参数或承诺。除非用户明确要求或与本项目能源计量、负荷调控有直接必要联系且有证据支持，不得扩展停车、车位、租户缴费、物业预付费、水表管理或普通智慧楼宇功能。""" + "\n" + _QUANTITY_CITATION_RULE
 _REVIEW_SYSTEM = """审查完整技术方案。只输出 JSON：{issues:[{affected_section_ids,issue_type,description,revision_instruction,severity}]}。
 每条意见必须填写五个字段。affected_section_ids 必须是章节清单中实际 ID 组成的非空数组，其余字段为非空字符串。没有意见时返回 {"issues":[]}。
 检查遗漏、重复、无证据参数、无关引用、矛盾、空话、应标待确认的结论及无关图片；不要重写正文。
 待确认项必须服务于本次需求，检查正文有没有把已知条件变成待确认事项，或把其他项目事实当成本项目结论。
 特别检查 policy_scope_leakage、case_as_project_fact、product_capability_as_committed、unsupported_project_assumption、standard_applicability_unclear：不得把异地政策、同类案例、产品手册能力或未确认标准适用性写成本项目事实、指标或承诺。案例中的总投资、分项金额或报价明细不得成为“本项目投资估算”主体；最多保留一句“案例参考，需独立测算”，其余删除。还要检查 cross_section_repetition、terminology_inconsistency、transition_break、contradiction、section_boundary_violation、conclusion_mismatch，及 scope_drift（用户未要求的物业、停车、租户收费、水表、预付费或普通智慧楼宇功能应删除或收缩）、uncited_knowledge_fact、unmarked_design_advice 与待确认视觉伪标题；发现时必须给出受影响章节、严重程度和可执行指令。"""
 _REVISE_SYSTEM = """只输出修订后的当前章节正文。你收到的是带内部证据 ID 和图片 ID 的原始正文；必须保留或使用允许的 [S数字]/[IMG数字]，不能输出文件名、页码、cache 路径或图片路径。
-只能使用给出的证据和图片 ID；不得编造参数，资料不足写【待确认】。不要生成“待确认项”独立章节、同名标题或加粗的“待确认内容/事项/明确内容”视觉标题；系统会在文末统一汇总。必须区分用户输入条件、政策参考、案例数据、产品能力和设计建议；不能把它们写成本项目已确定事实或承诺。任何政策、案例、产品或技术事实必须保留对应证据 ID；设计建议必须明确标记为建议。删除用户未要求且与能源计量或负荷调控没有直接必要联系的物业、停车、租户收费、预付费、水表或普通智慧楼宇功能，不要仅添加免责声明。行业标准适用性须结合最终系统和并网条件确认。"""
+只能使用给出的证据和图片 ID；不得编造参数，资料不足写【待确认】。不要生成“待确认项”独立章节、同名标题或加粗的“待确认内容/事项/明确内容”视觉标题；系统会在文末统一汇总。必须区分用户输入条件、政策参考、案例数据、产品能力和设计建议；不能把它们写成本项目已确定事实或承诺。任何政策、案例、产品或技术事实必须保留对应证据 ID；设计建议必须明确标记为建议。删除用户未要求且与能源计量或负荷调控没有直接必要联系的物业、停车、租户收费、预付费、水表或普通智慧楼宇功能，不要仅添加免责声明。行业标准适用性须结合最终系统和并网条件确认。""" + "\n" + _QUANTITY_CITATION_RULE
 _ID_RE = re.compile(r"\[(S\d+|IMG\d+)\]")
+_CITATION_ID_RE = re.compile(r"\[(S\d+)\]")
 _VISIBLE_CITATION_RE = re.compile(r"\[来源:\s*[^\]]+\]")
 _RAW_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+\S", re.M)
@@ -196,6 +198,9 @@ _UNSOURCED_QUANTITY_RE = re.compile(
     re.I,
 )
 _QUANTITY_TRANSLATION = str.maketrans({",": None, "−": "-", "负": "-", "正": "+"})
+_SENTENCE_PUNCTUATION = r"[。!?;]|\.(?!\d)"
+_QUANTITY_SENTENCE_BOUNDARY_RE = re.compile(rf"{_SENTENCE_PUNCTUATION}|[\r\n]")
+_POSTFIX_CITATION_RE = re.compile(rf"({_SENTENCE_PUNCTUATION})((?:[ \t]*\[S\d+\])+)")
 
 
 def _json(raw: str) -> dict:
@@ -805,22 +810,44 @@ def _role_and_scope_errors(sections: dict[str, _SectionDraft]) -> list[str]:
     return [*errors, *_scope_content_errors(sections)]
 
 
-def _empty_retrieval_quantity_errors(markdown: str, request: str) -> list[str]:
-    def quantities(text: str) -> set[str]:
-        result = set()
-        for match in _UNSOURCED_QUANTITY_RE.finditer(text):
-            percent = match.group("percent")
-            value = f"{percent}%" if percent else match.group()
-            value = re.sub(r"\s+", "", value).translate(_QUANTITY_TRANSLATION).casefold()
-            result.add(re.sub(r"(?<!\d)\.(?=\d)", "0.", value))
-        return result
+def _quantity_values(text: str) -> set[str]:
+    text = re.sub(r"\*\*(.+?)\*\*|`([^`\n]+)`", r"\1\2", unicodedata.normalize("NFKC", text))
+    result = set()
+    for match in _UNSOURCED_QUANTITY_RE.finditer(text):
+        percent = match.group("percent")
+        value = f"{percent}%" if percent else match.group()
+        value = re.sub(r"\s+", "", value).translate(_QUANTITY_TRANSLATION).casefold()
+        result.add(re.sub(r"(?<!\d)\.(?=\d)", "0.", value))
+    return result
 
-    supplied = quantities(unicodedata.normalize("NFKC", request))
-    sentences = re.split(r"[。!?;\n]|\.(?!\d)", unicodedata.normalize("NFKC", markdown))
-    for sentence in sentences:
-        numbers = quantities(sentence)
+
+def _empty_retrieval_quantity_errors(markdown: str, request: str) -> list[str]:
+    supplied = _quantity_values(request)
+    for sentence in _QUANTITY_SENTENCE_BOUNDARY_RE.split(unicodedata.normalize("NFKC", markdown)):
+        numbers = _quantity_values(sentence)
         if numbers and (not numbers <= supplied or "用户输入条件" not in sentence):
             return ["empty_retrieval_unsupported_quantity：无检索资料时，具体量值必须明确来自用户输入条件"]
+    return []
+
+
+def _cited_quantity_errors(sections: dict[str, _SectionDraft]) -> list[str]:
+    for draft in sections.values():
+        body = unicodedata.normalize("NFKC", draft.raw_body)
+        if not _CITATION_ID_RE.search(body):
+            continue
+        # A citation after closing punctuation belongs to the preceding sentence.
+        body = _POSTFIX_CITATION_RE.sub(r"\2\1", body)
+        source_values = {item.evidence_id: _quantity_values(f"{item.title}\n{item.text}") for item in draft.evidence}
+        for line in body.splitlines():
+            # A table row can have a separate citation column.
+            passages = [line] if line.lstrip().startswith("|") else _QUANTITY_SENTENCE_BOUNDARY_RE.split(line)
+            for passage in passages:
+                citation_ids = _CITATION_ID_RE.findall(passage)
+                if not citation_ids:
+                    continue
+                cited_values = {value for citation_id in citation_ids for value in source_values.get(citation_id, ())}
+                if not _quantity_values(passage) <= cited_values:
+                    return ["cited_quantity_missing_from_source：同句或同一表格行的被引页未记录所述数值和单位"]
     return []
 
 
@@ -1293,6 +1320,9 @@ def _quality_gate_diagnostics(
         {"rule": "empty_retrieval_unsupported_quantity", "expected": False,
          "actual": any(item.startswith("empty_retrieval_unsupported_quantity") for item in fatal_errors),
          "passed": not any(item.startswith("empty_retrieval_unsupported_quantity") for item in fatal_errors)},
+        {"rule": "cited_quantity_missing_from_source", "expected": False,
+         "actual": any(item.startswith("cited_quantity_missing_from_source") for item in fatal_errors),
+         "passed": not any(item.startswith("cited_quantity_missing_from_source") for item in fatal_errors)},
         {"rule": "image_pipeline_failure", "expected": False,
          "actual": any(item.startswith("image_pipeline_failure") for item in fatal_errors),
          "passed": not any(item.startswith("image_pipeline_failure") for item in fatal_errors)},
@@ -1752,6 +1782,8 @@ def generate_markdown_proposal(
         fatal_errors = _role_and_scope_errors(sections)
         if not any(draft.evidence for draft in sections.values()):
             fatal_errors.extend(_empty_retrieval_quantity_errors(markdown, request))
+        else:
+            fatal_errors.extend(_cited_quantity_errors(sections))
         fatal_errors.extend(
             f"document_structure_invariant：{warning}"
             for warning in gate_warnings
