@@ -181,13 +181,21 @@ _CONFIRMATION_PSEUDO_LABEL_RE = re.compile(
     r"(?m)^\s*(?:[-*+]\s+)?\*\*(?:待确认|待明确)(?:内容|事项)\*\*\s*[:：]?\s*"
 )
 _VISIBLE_SOURCE_RE = re.compile(r"\[来源:\s*([^,\]]+?),\s*第\s*(\d+)\s*页\]")
-_QUANTITY_NUMBER = r"(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+)"
+_CHINESE_DIGITS = "零〇一二两三四五六七八九"
+_CHINESE_NUMERALS = _CHINESE_DIGITS + "十百千万"
+_QUANTITY_NUMBER = (
+    rf"[+\-−正负]?(?:(?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?|\.\d+"
+    rf"|[{_CHINESE_NUMERALS}]+(?:点[{_CHINESE_DIGITS}]+)?)"
+)
+_QUANTITY_RANGE = rf"(?:{_QUANTITY_NUMBER}\s*[-–—~至到]\s*)?{_QUANTITY_NUMBER}"
 _UNSOURCED_QUANTITY_RE = re.compile(
-    rf"(?<![第a-z\d._-])(?:{_QUANTITY_NUMBER}\s*[-–—~至到]\s*)?{_QUANTITY_NUMBER}\s*"
+    rf"(?<![第a-z\d._+\-−正负{_CHINESE_NUMERALS}])(?:"
+    rf"百分之\s*(?P<percent>{_QUANTITY_RANGE})|{_QUANTITY_RANGE}\s*"
     r"(?:%|个百分点|个月|个星期|个小时|个工作日|工作日|分钟|小时|星期|周|天|日|月|年"
-    r"|(?:kWh|MWh|kW|MW|kVA|kV|V|A|mm|km)(?![a-z])|米|万元)",
+    r"|(?:kWh|MWh|kW|MW|kVA|kV|V|A|mm|km)(?![a-z])|米|万元))",
     re.I,
 )
+_QUANTITY_TRANSLATION = str.maketrans({",": None, "−": "-", "负": "-", "正": "+"})
 
 
 def _json(raw: str) -> dict:
@@ -799,12 +807,17 @@ def _role_and_scope_errors(sections: dict[str, _SectionDraft]) -> list[str]:
 
 def _empty_retrieval_quantity_errors(markdown: str, request: str) -> list[str]:
     def quantities(text: str) -> set[str]:
-        normalized = unicodedata.normalize("NFKC", text)
-        return {re.sub(r"\s+", "", match.group()).casefold() for match in _UNSOURCED_QUANTITY_RE.finditer(normalized)}
+        result = set()
+        for match in _UNSOURCED_QUANTITY_RE.finditer(text):
+            percent = match.group("percent")
+            value = f"{percent}%" if percent else match.group()
+            value = re.sub(r"\s+", "", value).translate(_QUANTITY_TRANSLATION).casefold()
+            result.add(re.sub(r"(?<!\d)\.(?=\d)", "0.", value))
+        return result
 
-    supplied = quantities(request)
-    latin_and_chinese_sentences = re.split(r"[。！？；;\n]|\.(?!\d)", markdown)
-    for sentence in latin_and_chinese_sentences:
+    supplied = quantities(unicodedata.normalize("NFKC", request))
+    sentences = re.split(r"[。!?;\n]|\.(?!\d)", unicodedata.normalize("NFKC", markdown))
+    for sentence in sentences:
         numbers = quantities(sentence)
         if numbers and (not numbers <= supplied or "用户输入条件" not in sentence):
             return ["empty_retrieval_unsupported_quantity：无检索资料时，具体量值必须明确来自用户输入条件"]

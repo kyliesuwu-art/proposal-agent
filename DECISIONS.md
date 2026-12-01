@@ -287,3 +287,7 @@ This covers the failure class seen in the portfolio handover case. Offline tests
 When all section retrievals are empty, block publication if the final Markdown contains recognized quantities absent from the request or fails to label them as user inputs. The check covers common time, percentage, and engineering units. It does not determine whether a citation supports a claim in drafts that have retrieved evidence.
 
 Build the checklist from explicit markers and clear uncertainty statements such as unmeasured values and pending approvals. Deduplicate common wording variants while preserving asset qualifiers and preferring an item with a source citation. Preserve the existing checklist for a complete set of user-specified missing inputs.
+
+## 2026-12 — Preserve quantity values and sentence attribution when retrieval is empty
+
+Recognize signed values, thousands separators and the `百分之` form in the empty-retrieval quantity check. Normalize full-width characters before splitting sentences, and enforce the user-input label on both sides of Chinese and ASCII sentence punctuation. Preserve the sign and full magnitude when comparing values with the request. Ordinal day labels and model identifiers such as `XF-3A` remain outside this check.

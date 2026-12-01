@@ -737,7 +737,14 @@ def test_final_checklist_recovers_unmarked_status_and_merges_equivalent_terms(tm
     ]
 
 
-@pytest.mark.parametrize("fabricated", ["青桥试运行3个月，准确率达到95%。", "试运行三个月。", "数据准确率达９５％。"])
+@pytest.mark.parametrize("fabricated", [
+    "青桥试运行3个月，准确率达到95%。",
+    "试运行三个月。",
+    "数据准确率达９５％。",
+    "补偿目标为-5 kVA。",
+    "数据准确率达百分之九十五。",
+    "备用回路电流达到.5 A。",
+])
 def test_empty_retrieval_rejects_unsupported_quantities_before_publication(tmp_path: Path, fabricated: str) -> None:
     class EmptyIndexLLM(FakeLLM):
         def generate(self, prompt, system_prompt=""):
@@ -766,9 +773,27 @@ def test_empty_retrieval_rejects_unsupported_quantities_before_publication(tmp_p
 def test_empty_retrieval_quantity_gate_allows_labeled_user_input_and_ordinals() -> None:
     errors = markdown_proposal._empty_retrieval_quantity_errors
     request = "用户要求试运行30天，按配电柜 XF-3A 分阶段实施。"
-    assert not errors("1. 第3天检查 XF-3A。用户输入条件：试运行 ３０ 天。", request)
+    assert not errors("1. 第3天检查 XF-3A，第十二天复查。用户输入条件：试运行 ３０ 天。", request)
     assert errors("试运行30天。", request)
     assert errors("用户输入条件：试运行10–30天。", request)
+
+
+@pytest.mark.parametrize("separator", ["!", "?", "！", "？"])
+def test_empty_retrieval_quantity_gate_requires_attribution_in_each_sentence(separator: str) -> None:
+    request = "试运行30天，准确率95%。"
+    markdown = f"用户输入条件：试运行30天{separator}准确率95%。"
+
+    assert markdown_proposal._empty_retrieval_quantity_errors(markdown, request)
+
+
+def test_empty_retrieval_quantity_gate_preserves_numeric_values_across_formats() -> None:
+    errors = markdown_proposal._empty_retrieval_quantity_errors
+    assert not errors("用户输入条件：负荷上限１，２００．５ kW，准确率百分之95。", "上限1200.5 kW，准确率95%。")
+    assert not errors("用户输入条件：无功补偿目标−5 kVA。", "无功补偿目标-5 kVA。")
+    assert not errors("用户输入条件：备用回路电流达到.5 A。", "备用回路电流0.5 A。")
+    assert errors("用户输入条件：无功补偿目标-5 kVA。", "无功补偿目标5 kVA。")
+    assert errors("用户输入条件：负荷上限1,200 kW。", "上限200 kW。")
+    assert errors("用户输入条件：准确率百分之九十五点五。", "准确率百分之九十五。")
 
 
 def test_plan_and_review_retry_once_without_rewriting_completed_sections(tmp_path: Path) -> None:
