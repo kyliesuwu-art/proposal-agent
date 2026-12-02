@@ -152,7 +152,7 @@ class _ImageAsset:
 _PLAN_SYSTEM = """你是技术方案规划助手。仅根据用户需求规划 3 至 8 个主要章节；不得套用固定模板。
 只输出 JSON，格式为 {title, sections:[{section_id,heading,level,writing_goal,retrieval_queries,image_intent}]}；image_intent 只能为 none、optional、preferred。
 section_id 必须唯一；检索词必须具体、可直接检索。优先考虑总体架构、源网荷储/配电数字化、虚拟电厂调度等核心主题是否值得插图；没有可靠图片也可为 none，不能为凑数要求插图。用户明确列出的交付项必须在最终标题结构中逐项可识别：可以作为主章节，或在合理归并的主章节中使用明确的 H3 标题，不能只隐含在正文。章节名称、写作目标和检索词必须面向当前项目范围；不得因为知识库可能命中而扩展用户未要求的物业、停车、租户收费、普通楼宇或非能源子系统。证据概览只帮助形成更贴近资料的大纲，不能扩大用户范围；资料不足的章节仍可保留，并在写作阶段标记【待确认】。"""
-_QUANTITY_CITATION_RULE = "带引用的数值须按被引页原文保留数值和单位，并在同一句或同一表格行标注引用。用户输入条件另起一句，资料没有给出数值时标记【待确认】。"
+_QUANTITY_CITATION_RULE = "具体数值须按被引页原文保留数值和单位，并在同一句或同一表格行标注引用。用户直接提供的数值另起一句或单列一行，并标明用户输入条件。缺少依据时用【待确认】标记缺失条件，不填写推测数值。"
 _WRITE_SYSTEM = """你是技术方案撰写助手。只输出当前章节正文，不输出标题或整篇方案。
 只能使用给出的证据；技术参数必须有证据 ID [S数字] 支持。只能引用允许的 [S数字]，不能输出文件名、页码、cache 路径或图片路径。图片只能用允许的 [IMG数字]，仅在确有帮助处插入。资料不足写【待确认】。
 必须明确区分：用户输入条件、当前项目已知事实、地方政策参考、同类案例数据、产品能力资料、设计建议和待确认内容。不要生成“待确认项”独立章节、同名标题或加粗的“待确认内容/事项/明确内容”视觉标题；系统会在文末统一汇总，只在相关正文中标记具体待确认事实。异地政策只能称为政策参考，案例参数只能称为案例数据，产品能力只能称为可选能力；行业标准适用性须结合最终系统和并网条件确认。案例的总投资、分项金额或报价明细最多作为一句“案例参考，需独立测算”，不得写入本项目投资估算主体。设计建议必须以“【设计建议】”“建议”“可考虑”或“是否采用需结合待确认参数论证”明确标记，不能把建议、资料能力或案例经验写成本项目既定参数或承诺。除非用户明确要求或与本项目能源计量、负荷调控有直接必要联系且有证据支持，不得扩展停车、车位、租户缴费、物业预付费、水表管理或普通智慧楼宇功能。""" + "\n" + _QUANTITY_CITATION_RULE
@@ -830,11 +830,10 @@ def _empty_retrieval_quantity_errors(markdown: str, request: str) -> list[str]:
     return []
 
 
-def _cited_quantity_errors(sections: dict[str, _SectionDraft]) -> list[str]:
+def _section_quantity_errors(sections: dict[str, _SectionDraft], request: str) -> list[str]:
+    supplied = _quantity_values(request)
     for draft in sections.values():
         body = unicodedata.normalize("NFKC", draft.raw_body)
-        if not _CITATION_ID_RE.search(body):
-            continue
         # A citation after closing punctuation belongs to the preceding sentence.
         body = _POSTFIX_CITATION_RE.sub(r"\2\1", body)
         source_values = {item.evidence_id: _quantity_values(f"{item.title}\n{item.text}") for item in draft.evidence}
@@ -842,11 +841,16 @@ def _cited_quantity_errors(sections: dict[str, _SectionDraft]) -> list[str]:
             # A table row can have a separate citation column.
             passages = [line] if line.lstrip().startswith("|") else _QUANTITY_SENTENCE_BOUNDARY_RE.split(line)
             for passage in passages:
+                numbers = _quantity_values(passage)
+                if not numbers:
+                    continue
                 citation_ids = _CITATION_ID_RE.findall(passage)
                 if not citation_ids:
+                    if not numbers <= supplied or "用户输入条件" not in passage:
+                        return ["uncited_unsupported_quantity：无引用的具体量值必须明确来自用户输入条件"]
                     continue
                 cited_values = {value for citation_id in citation_ids for value in source_values.get(citation_id, ())}
-                if not _quantity_values(passage) <= cited_values:
+                if not numbers <= cited_values:
                     return ["cited_quantity_missing_from_source：同句或同一表格行的被引页未记录所述数值和单位"]
     return []
 
@@ -1320,6 +1324,9 @@ def _quality_gate_diagnostics(
         {"rule": "empty_retrieval_unsupported_quantity", "expected": False,
          "actual": any(item.startswith("empty_retrieval_unsupported_quantity") for item in fatal_errors),
          "passed": not any(item.startswith("empty_retrieval_unsupported_quantity") for item in fatal_errors)},
+        {"rule": "uncited_unsupported_quantity", "expected": False,
+         "actual": any(item.startswith("uncited_unsupported_quantity") for item in fatal_errors),
+         "passed": not any(item.startswith("uncited_unsupported_quantity") for item in fatal_errors)},
         {"rule": "cited_quantity_missing_from_source", "expected": False,
          "actual": any(item.startswith("cited_quantity_missing_from_source") for item in fatal_errors),
          "passed": not any(item.startswith("cited_quantity_missing_from_source") for item in fatal_errors)},
@@ -1783,7 +1790,7 @@ def generate_markdown_proposal(
         if not any(draft.evidence for draft in sections.values()):
             fatal_errors.extend(_empty_retrieval_quantity_errors(markdown, request))
         else:
-            fatal_errors.extend(_cited_quantity_errors(sections))
+            fatal_errors.extend(_section_quantity_errors(sections, request))
         fatal_errors.extend(
             f"document_structure_invariant：{warning}"
             for warning in gate_warnings

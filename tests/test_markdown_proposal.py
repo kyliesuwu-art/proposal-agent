@@ -848,6 +848,56 @@ def test_cited_quantities_must_appear_on_pages_cited_by_the_final_sentence(
     assert revised_body not in str(gate) and "青桥案例.md" not in str(gate)
 
 
+@pytest.mark.parametrize(("body", "accepted"), [
+    ("用户输入条件：试运行30天。", True),
+    ("| 时长 | 30天 | 用户输入条件 |", True),
+    ("试运行30天。", False),
+    ("用户输入条件：试运行3个月。", False),
+    ("试运行3个月【待确认】。", False),
+    ("| 时长 | 3个月 |", False),
+])
+@pytest.mark.parametrize("section_has_evidence", [True, False])
+def test_mixed_retrieval_requires_attribution_for_uncited_quantities(
+    tmp_path: Path, body: str, accepted: bool, section_has_evidence: bool,
+) -> None:
+    class MixedRetrievalLLM(FakeLLM):
+        def generate(self, prompt, system_prompt=""):
+            if "当前章节：实施安排" in prompt and "只输出当前章节正文" in system_prompt:
+                return body
+            return super().generate(prompt, system_prompt)
+
+    base_retriever = _retriever([])
+
+    def retrieve(queries: list[str]) -> QueryResult:
+        if queries == ["实施要求"] and not section_has_evidence:
+            return QueryResult("", queries, [], "", [])
+        return base_retriever(queries)
+
+    output = tmp_path / "proposal.md"
+    progress = []
+
+    def generate() -> None:
+        generate_markdown_proposal(
+            "建设工商业储能，试运行30天", output, llm=MixedRetrievalLLM(),
+            retriever=retrieve, image_root=_image_root(tmp_path),
+            progress=lambda stage, details: progress.append((stage, details)),
+        )
+
+    if accepted:
+        generate()
+        assert body in output.read_text(encoding="utf-8")
+        assert output.with_suffix(".sources.json").is_file()
+        return
+
+    with pytest.raises(ProposalGenerationError, match="uncited_unsupported_quantity") as error:
+        generate()
+    assert error.value.stage == "quality_gate"
+    assert not output.exists() and not output.with_suffix(".sources.json").exists()
+    gate = next(details for stage, details in progress if stage == "quality_gate")
+    assert any(check["rule"] == "uncited_unsupported_quantity" for check in gate["quality_gate_failed_checks"])
+    assert body not in str(gate)
+
+
 def test_plan_and_review_retry_once_without_rewriting_completed_sections(tmp_path: Path) -> None:
     class InterruptedLLM(FakeLLM):
         def __init__(self):

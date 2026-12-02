@@ -297,3 +297,7 @@ Recognize signed values, thousands separators and the `百分之` form in the em
 Run a deterministic check on the final section text after revisions while section-local evidence IDs are still available. Each recognized quantity in a cited sentence or table row must occur in the extracted text or title of a page cited there. Compare the normalized value and unit, and keep user-input quantities in separate statements. A missing value fails the quality gate before publishing Markdown or its source sidecar. Diagnostics contain the rule code without storing the claim or page contents.
 
 This is a text match for cited quantities. Unit conversions, whether a value belongs to the stated equipment or project, and semantic support for qualitative claims still require evidence review.
+
+## 2026-12 — Check uncited quantities when retrieval returns evidence
+
+Apply the quantity check to each final body sentence or table row even when other passages have retrieved evidence. A recognized quantity without a citation can pass only if the request contains the same normalized value and unit and the passage labels it as a user-provided condition. The quality gate reports `uncited_unsupported_quantity` without logging the passage and blocks publication.
