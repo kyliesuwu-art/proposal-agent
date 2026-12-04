@@ -309,3 +309,7 @@ Record the first quantity failure under `quality_gate_failed_checks[].location` 
 ## 2026-12 — Retry interrupted embedding batches
 
 Treat DashScope embedding connection errors and read timeouts as transient within the existing three-attempt budget for an individual batch. Retry the same inputs in place so a transient connection failure can recover during retrieval without repeating completed chapters. Retry messages contain the exception type or HTTP status and the attempt number.
+
+## 2026-12 — Package the showcase and CLI in one Docker image
+
+Build from the locked Python dependencies and make the public showcase the default container command. The Compose service publishes the showcase on loopback. The same image can run the existing generation CLI with runtime credentials and mounted knowledge-base and output directories. The build context includes application code and public showcase inputs. The container runs as a non-root user.

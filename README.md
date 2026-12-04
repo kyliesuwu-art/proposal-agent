@@ -6,7 +6,15 @@
 
 ## 运行演示
 
-安装 Python 3.12 和 [uv](https://docs.astral.sh/uv/)，在下载的仓库根目录运行。演示可离线浏览，首次安装依赖需要联网或已有本地缓存。
+安装 Docker Desktop 或带 Compose 的 Docker Engine，在仓库根目录运行一条命令构建并启动演示。
+
+```shell
+docker compose up --build
+```
+
+打开 [http://127.0.0.1:7860](http://127.0.0.1:7860)。首次构建会下载镜像和依赖，演示运行时无需 API Key 或知识库。用 `docker compose down` 停止容器。如果 7860 端口被占用，可在运行前设置 `PROPOSAL_DEMO_PORT`。
+
+也可以安装 Python 3.12 和 [uv](https://docs.astral.sh/uv/)，直接在仓库根目录运行。
 
 ```shell
 uv run --locked --group demo python -m web_demo.app
@@ -15,6 +23,17 @@ uv run --locked --group demo python -m web_demo.app
 打开终端显示的本地地址，点击 **青桥案例 · 第 2 页**，可以核对为什么青桥的 30 天只适用于青桥。页面和下载使用同一份案例，无需 API Key 或知识库配置。[合成资料](examples/portfolio/corpus) · [完整案例](examples/portfolio/showcase-reviewed.md)
 
 ![方案智能体案例页。左侧为一期计量方案，右侧显示引用原文。](docs/portfolio-demo.png)
+
+## 用容器生成方案
+
+同一镜像包含生成 CLI。构建镜像后，把 DashScope Key 写入本地 `.env`，准备一份可丢弃的完整知识库副本和一个可写输出目录，将下面的两个路径替换为对应的宿主机绝对路径。
+
+```shell
+docker compose build
+docker run --rm --env-file .env -e RAG_DB_PATH=/data/kb --mount "type=bind,source=<知识库副本绝对路径>,target=/data/kb" --mount "type=bind,source=<输出目录绝对路径>,target=/data/out" proposal-agent:local python -m src.main generate "编写一期配电与能耗监测试点方案" --formats md docx pptx --output-dir /data/out/run-01
+```
+
+容器默认使用 UID 10001。Linux 上可在 `docker run` 中传入 `--user "$(id -u):$(id -g)"`，以当前用户权限访问挂载目录。Chroma 查询时可能维护索引文件，知识库副本也需要可写。生成会调用 DashScope 并可能产生费用。[知识库隔离说明](docs/ARCHITECTURE.md)
 
 ## 架构
 

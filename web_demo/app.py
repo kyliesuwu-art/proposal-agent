@@ -115,10 +115,14 @@ def create_app() -> gr.Blocks:
     return app
 
 
-if __name__ == "__main__":
+def main() -> None:
     theme = gr.themes.Soft(primary_hue="teal", font=["Segoe UI", "Microsoft YaHei UI", "sans-serif"],
                            font_mono=["Cascadia Mono", "Consolas", "monospace"])
     folder = Path(__file__).parent
     css = (folder / "showcase.css").read_text(encoding="utf-8")
     js = (folder / "showcase.js").read_text(encoding="utf-8")
-    create_app().launch(server_name="127.0.0.1", share=False, theme=theme, css=css, js=js, footer_links=[])
+    create_app().launch(share=False, theme=theme, css=css, js=js, footer_links=[])
+
+
+if __name__ == "__main__":
+    main()

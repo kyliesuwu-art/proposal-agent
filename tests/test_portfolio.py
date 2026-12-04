@@ -93,6 +93,20 @@ def test_showcase_links_and_serves_a_matching_word_without_generation(monkeypatc
     assert set(showcase.CITATION.findall(markdown)) == set(showcase.CITATION.findall(word_text))
 
 
+def test_showcase_entrypoint_lets_gradio_apply_its_server_environment(monkeypatch):
+    from web_demo import app as showcase
+
+    launch_options = {}
+    monkeypatch.setattr(showcase, "create_app", lambda: SimpleNamespace(launch=lambda **options: launch_options.update(options)))
+    showcase.main()
+
+    assert "server_name" not in launch_options
+    assert "server_port" not in launch_options
+    assert launch_options["share"] is False
+    assert "case-shell" in launch_options["css"]
+    assert "source-entry" in launch_options["js"]
+
+
 def test_real_demo_requires_portfolio_index_and_reads_only_run_sources(tmp_path, monkeypatch):
     db = tmp_path / "public-index"
     (db / "chroma_v2").mkdir(parents=True)

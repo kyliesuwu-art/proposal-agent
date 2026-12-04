@@ -1,0 +1,12 @@
+services:
+  proposal:
+    build: .
+    image: proposal-agent:local
+    init: true
+    ports:
+      - "127.0.0.1:${PROPOSAL_DEMO_PORT:-7860}:7860"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:7860/', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
