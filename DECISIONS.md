@@ -301,3 +301,7 @@ This is a text match for cited quantities. Unit conversions, whether a value bel
 ## 2026-12 — Check uncited quantities when retrieval returns evidence
 
 Apply the quantity check to each final body sentence or table row even when other passages have retrieved evidence. A recognized quantity without a citation can pass only if the request contains the same normalized value and unit and the passage labels it as a user-provided condition. The quality gate reports `uncited_unsupported_quantity` without logging the passage and blocks publication.
+
+## 2026-12 — Locate quantity gate failures in run logs
+
+Record the first quantity failure under `quality_gate_failed_checks[].location` in the run log. For a run with retrieved evidence, the location uses the section order, the line within the final section body, the sentence segment on that line, and the section-local evidence IDs. A table row counts as one segment. For an empty-retrieval run, the location uses the line and segment in the assembled Markdown. All positions start at one. Logs exclude the draft text, quantity values, user request, and source names from this record.

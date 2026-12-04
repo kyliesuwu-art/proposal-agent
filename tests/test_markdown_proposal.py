@@ -8,6 +8,7 @@ import pytest
 
 from src import markdown_proposal
 from src.markdown_proposal import ProposalGenerationError, ProposalQualityError, _confirmation_items, _image_catalog, _normalise_markdown, _plan_from, _quality_gate, _requested_confirmation_items, generate_markdown_proposal
+from src.proposal_logging import _write_proposal_run_log
 from src.query_result import QueryResult, SearchHit
 
 
@@ -766,12 +767,13 @@ def test_empty_retrieval_rejects_unsupported_quantities_before_publication(tmp_p
     assert exc_info.value.stage == "quality_gate"
     assert not output.exists() and not output.with_suffix(".sources.json").exists()
     gate = next(details for stage, details in progress if stage == "quality_gate")
-    assert any(check["rule"] == "empty_retrieval_unsupported_quantity" for check in gate["quality_gate_failed_checks"])
+    check = next(check for check in gate["quality_gate_failed_checks"] if check["rule"] == "empty_retrieval_unsupported_quantity")
+    assert check["location"] == {"text_scope": "final_markdown", "line_number": 13, "passage_number": 1}
     assert fabricated not in str(gate)
 
 
 def test_empty_retrieval_quantity_gate_allows_labeled_user_input_and_ordinals() -> None:
-    errors = markdown_proposal._empty_retrieval_quantity_errors
+    errors = markdown_proposal._empty_retrieval_quantity_violation
     request = "用户要求试运行30天，按配电柜 XF-3A 分阶段实施。"
     assert not errors("1. 第3天检查 XF-3A，第十二天复查。用户输入条件：试运行 ３０ 天。", request)
     assert errors("试运行30天。", request)
@@ -783,11 +785,13 @@ def test_empty_retrieval_quantity_gate_requires_attribution_in_each_sentence(sep
     request = "试运行30天，准确率95%。"
     markdown = f"用户输入条件：试运行30天{separator}准确率95%。"
 
-    assert markdown_proposal._empty_retrieval_quantity_errors(markdown, request)
+    violation = markdown_proposal._empty_retrieval_quantity_violation(markdown, request)
+    assert violation is not None
+    assert violation.location == {"text_scope": "final_markdown", "line_number": 1, "passage_number": 2}
 
 
 def test_empty_retrieval_quantity_gate_preserves_numeric_values_across_formats() -> None:
-    errors = markdown_proposal._empty_retrieval_quantity_errors
+    errors = markdown_proposal._empty_retrieval_quantity_violation
     assert not errors("用户输入条件：负荷上限１，２００．５ kW，准确率百分之95。", "上限1200.5 kW，准确率95%。")
     assert not errors("用户输入条件：无功补偿目标−5 kVA。", "无功补偿目标-5 kVA。")
     assert not errors("用户输入条件：备用回路电流达到.5 A。", "备用回路电流0.5 A。")
@@ -796,18 +800,18 @@ def test_empty_retrieval_quantity_gate_preserves_numeric_values_across_formats()
     assert errors("用户输入条件：准确率百分之九十五点五。", "准确率百分之九十五。")
 
 
-@pytest.mark.parametrize(("revised_body", "accepted"), [
-    ("额定容量为 **４３０** kWh。[S1]", True),
-    ("容量为430kWh，母线电压10kV [S1][S2]。", True),
-    ("| 容量 | 430kWh。后续另行核查 | [S1] |", True),
-    ("容量为430kWh。[S2]", False),
-    ("| 容量 | **４３０** kWh。后续另行核查 | [S2] |", False),
-    ("容量为430kWh。[S2]。母线电压10kV。[S1][S2]", False),
-    ("容量为430kWh。[S1] 容量上调至500kWh [S1]。", False),
-    ("青桥试运行3个月。[S2]", False),
+@pytest.mark.parametrize(("revised_body", "failure_position"), [
+    ("额定容量为 **４３０** kWh。[S1]", None),
+    ("容量为430kWh，母线电压10kV [S1][S2]。", None),
+    ("| 容量 | 430kWh。后续另行核查 | [S1] |", None),
+    ("容量为430kWh。[S2]", (1, 1, ["S2"])),
+    ("| 容量 | **４３０** kWh。后续另行核查 | [S2] |", (1, 1, ["S2"])),
+    ("容量为430kWh。[S2]。母线电压10kV。[S1][S2]", (1, 1, ["S2"])),
+    ("设备配置如下。\n\n容量为430kWh。[S1] 容量上调至500kWh [S1][S2]。", (3, 2, ["S1", "S2"])),
+    ("青桥试运行3个月。[S2]", (1, 1, ["S2"])),
 ])
 def test_cited_quantities_must_appear_on_pages_cited_by_the_final_sentence(
-    tmp_path: Path, revised_body: str, accepted: bool,
+    tmp_path: Path, revised_body: str, failure_position: tuple[int, int, list[str]] | None,
 ) -> None:
     class RevisedCitationLLM(FakeLLM):
         def generate(self, prompt, system_prompt=""):
@@ -826,15 +830,16 @@ def test_cited_quantities_must_appear_on_pages_cited_by_the_final_sentence(
         return result
 
     output = tmp_path / "proposal.md"
-    progress = []
+    run_log = tmp_path / "proposal.run.json"
 
     def generate() -> None:
         generate_markdown_proposal(
             "建设工商业储能", output, llm=RevisedCitationLLM(), retriever=retrieve,
-            image_root=_image_root(tmp_path), progress=lambda stage, details: progress.append((stage, details)),
+            image_root=_image_root(tmp_path),
+            progress=lambda stage, details: _write_proposal_run_log(run_log, status="RUNNING", stage=stage, **details),
         )
 
-    if accepted:
+    if failure_position is None:
         generate()
         assert output.is_file() and output.with_suffix(".sources.json").is_file()
         return
@@ -843,9 +848,17 @@ def test_cited_quantities_must_appear_on_pages_cited_by_the_final_sentence(
         generate()
     assert error.value.stage == "quality_gate"
     assert not output.exists() and not output.with_suffix(".sources.json").exists()
-    gate = next(details for stage, details in progress if stage == "quality_gate")
-    assert any(check["rule"] == "cited_quantity_missing_from_source" for check in gate["quality_gate_failed_checks"])
-    assert revised_body not in str(gate) and "青桥案例.md" not in str(gate)
+    gate = next(event for event in json.loads(run_log.read_text(encoding="utf-8"))["events"] if event["stage"] == "quality_gate")
+    check = next(check for check in gate["quality_gate_failed_checks"] if check["rule"] == "cited_quantity_missing_from_source")
+    line_number, passage_number, citation_ids = failure_position
+    assert check["location"] == {
+        "text_scope": "section_body", "section_number": 2, "line_number": line_number,
+        "passage_number": passage_number, "cited_evidence_ids": citation_ids,
+    }
+    logged = json.dumps(gate, ensure_ascii=False)
+    for private_text in ("建设工商业储能", "430kWh", "500kWh", "3个月", "青桥案例.md", "母线电压为10kV"):
+        assert private_text not in logged
+    assert revised_body not in str(gate)
 
 
 @pytest.mark.parametrize(("body", "accepted"), [
@@ -894,7 +907,11 @@ def test_mixed_retrieval_requires_attribution_for_uncited_quantities(
     assert error.value.stage == "quality_gate"
     assert not output.exists() and not output.with_suffix(".sources.json").exists()
     gate = next(details for stage, details in progress if stage == "quality_gate")
-    assert any(check["rule"] == "uncited_unsupported_quantity" for check in gate["quality_gate_failed_checks"])
+    check = next(check for check in gate["quality_gate_failed_checks"] if check["rule"] == "uncited_unsupported_quantity")
+    assert check["location"] == {
+        "text_scope": "section_body", "section_number": 3, "line_number": 1,
+        "passage_number": 1, "cited_evidence_ids": [],
+    }
     assert body not in str(gate)
 
 

@@ -139,6 +139,12 @@ class _SectionDraft:
 
 
 @dataclass(frozen=True)
+class _QuantityViolation:
+    error: str
+    location: dict[str, int | str | list[str]]
+
+
+@dataclass(frozen=True)
 class _ImageAsset:
     section_id: str
     image_id: str
@@ -821,38 +827,52 @@ def _quantity_values(text: str) -> set[str]:
     return result
 
 
-def _empty_retrieval_quantity_errors(markdown: str, request: str) -> list[str]:
+def _empty_retrieval_quantity_violation(markdown: str, request: str) -> _QuantityViolation | None:
     supplied = _quantity_values(request)
-    for sentence in _QUANTITY_SENTENCE_BOUNDARY_RE.split(unicodedata.normalize("NFKC", markdown)):
-        numbers = _quantity_values(sentence)
-        if numbers and (not numbers <= supplied or "用户输入条件" not in sentence):
-            return ["empty_retrieval_unsupported_quantity：无检索资料时，具体量值必须明确来自用户输入条件"]
-    return []
+    lines = re.split(r"\r\n?|\n", unicodedata.normalize("NFKC", markdown))
+    for line_number, line in enumerate(lines, 1):
+        for passage_number, sentence in enumerate(_QUANTITY_SENTENCE_BOUNDARY_RE.split(line), 1):
+            numbers = _quantity_values(sentence)
+            if numbers and (not numbers <= supplied or "用户输入条件" not in sentence):
+                return _QuantityViolation(
+                    "empty_retrieval_unsupported_quantity：无检索资料时，具体量值必须明确来自用户输入条件",
+                    {"text_scope": "final_markdown", "line_number": line_number, "passage_number": passage_number},
+                )
+    return None
 
 
-def _section_quantity_errors(sections: dict[str, _SectionDraft], request: str) -> list[str]:
+def _section_quantity_violation(sections: dict[str, _SectionDraft], request: str) -> _QuantityViolation | None:
     supplied = _quantity_values(request)
-    for draft in sections.values():
+    for section_number, draft in enumerate(sections.values(), 1):
         body = unicodedata.normalize("NFKC", draft.raw_body)
         # A citation after closing punctuation belongs to the preceding sentence.
         body = _POSTFIX_CITATION_RE.sub(r"\2\1", body)
         source_values = {item.evidence_id: _quantity_values(f"{item.title}\n{item.text}") for item in draft.evidence}
-        for line in body.splitlines():
+        for line_number, line in enumerate(body.splitlines(), 1):
             # A table row can have a separate citation column.
             passages = [line] if line.lstrip().startswith("|") else _QUANTITY_SENTENCE_BOUNDARY_RE.split(line)
-            for passage in passages:
+            for passage_number, passage in enumerate(passages, 1):
                 numbers = _quantity_values(passage)
                 if not numbers:
                     continue
                 citation_ids = _CITATION_ID_RE.findall(passage)
-                if not citation_ids:
-                    if not numbers <= supplied or "用户输入条件" not in passage:
-                        return ["uncited_unsupported_quantity：无引用的具体量值必须明确来自用户输入条件"]
-                    continue
-                cited_values = {value for citation_id in citation_ids for value in source_values.get(citation_id, ())}
-                if not numbers <= cited_values:
-                    return ["cited_quantity_missing_from_source：同句或同一表格行的被引页未记录所述数值和单位"]
-    return []
+                if citation_ids:
+                    cited_values = {value for citation_id in citation_ids for value in source_values.get(citation_id, ())}
+                    if numbers <= cited_values:
+                        continue
+                    error = "cited_quantity_missing_from_source：同句或同一表格行的被引页未记录所述数值和单位"
+                else:
+                    if numbers <= supplied and "用户输入条件" in passage:
+                        continue
+                    error = "uncited_unsupported_quantity：无引用的具体量值必须明确来自用户输入条件"
+                return _QuantityViolation(error, {
+                    "text_scope": "section_body",
+                    "section_number": section_number,
+                    "line_number": line_number,
+                    "passage_number": passage_number,
+                    "cited_evidence_ids": list(dict.fromkeys(citation_ids)),
+                })
+    return None
 
 
 def _deduplicate_selected_image_markers(sections: dict[str, _SectionDraft], telemetry: dict) -> None:
@@ -1279,14 +1299,14 @@ def _with_draft_notice(markdown: str) -> str:
 
 def _quality_gate_diagnostics(
     markdown: str, *, output_path: Path, gate_warnings: list[str], fatal_errors: list[str],
-    placement: dict, image_counts: dict[str, int],
+    placement: dict, image_counts: dict[str, int], quantity_violation: _QuantityViolation | None,
 ) -> dict:
     """Return a prompt-free snapshot of the pre-publication quality decision.
 
     The final Markdown is deliberately kept in memory until the gate passes. A
     failing run must still be diagnosable, but logging its body would turn a run
-    log into an accidental proposal copy. Record only deterministic checks and
-    aggregate counts instead.
+    log into an accidental proposal copy. Record checks, counts and content-free
+    positions.
     """
     headings = [line for line in markdown.splitlines() if _HEADING_RE.match(line)]
     h1_lines = _document_h1_lines(markdown)
@@ -1344,6 +1364,10 @@ def _quality_gate_diagnostics(
         {"rule": "image_publishability_invariant", "expected": "link=unique_link=asset_plan",
          "actual": image_counts, "passed": not any(item.startswith("image_publishability_invariant") for item in fatal_errors)},
     ] + warning_checks
+    if quantity_violation is not None:
+        rule = quantity_violation.error.partition("：")[0]
+        check = next(check for check in checks if check["rule"] == rule)
+        check["location"] = quantity_violation.location
     return {
         "event": "quality_gate_checks",
         "checked_artifact": f"in_memory_final_markdown_prepublication:{output_path.name}",
@@ -1787,10 +1811,12 @@ def generate_markdown_proposal(
         metrics["images"].update(placement)
         warnings.extend(gate_warnings)
         fatal_errors = _role_and_scope_errors(sections)
-        if not any(draft.evidence for draft in sections.values()):
-            fatal_errors.extend(_empty_retrieval_quantity_errors(markdown, request))
+        if any(draft.evidence for draft in sections.values()):
+            quantity_violation = _section_quantity_violation(sections, request)
         else:
-            fatal_errors.extend(_section_quantity_errors(sections, request))
+            quantity_violation = _empty_retrieval_quantity_violation(markdown, request)
+        if quantity_violation is not None:
+            fatal_errors.append(quantity_violation.error)
         fatal_errors.extend(
             f"document_structure_invariant：{warning}"
             for warning in gate_warnings
@@ -1810,6 +1836,7 @@ def generate_markdown_proposal(
         diagnostics = _quality_gate_diagnostics(
             markdown, output_path=output_path, gate_warnings=gate_warnings,
             fatal_errors=fatal_errors, placement=placement, image_counts=image_counts,
+            quantity_violation=quantity_violation,
         )
         if progress is not None:
             progress("quality_gate", diagnostics)
