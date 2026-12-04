@@ -2,7 +2,9 @@
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from openai import APIConnectionError, APITimeoutError
 
 from src.adapters import vector_store
 from src import config
@@ -67,3 +69,39 @@ def test_embedding_config_round_trip_contains_no_credentials() -> None:
         LocalHashEmbeddingFunction(dimensions=0)
     with pytest.raises(ValueError, match="不支持"):
         vector_store.DashScopeEmbeddingFunction.build_from_config({"model": "unknown"})
+
+
+@pytest.mark.parametrize("error_type", [APIConnectionError, APITimeoutError])
+@pytest.mark.parametrize("failed_attempts", [1, 3])
+def test_embedding_retries_the_same_batch_within_its_attempt_limit(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    error_type: type[APIConnectionError], failed_attempts: int,
+) -> None:
+    batches: list[tuple[str, list[str]]] = []
+    delays: list[float] = []
+    last_error = error_type(request=httpx.Request("POST", "https://private.example.invalid/embeddings"))
+
+    def create(*, model: str, input: list[str]) -> SimpleNamespace:
+        batches.append((model, input))
+        if len(batches) <= failed_attempts:
+            raise last_error
+        return SimpleNamespace(data=[SimpleNamespace(index=0, embedding=[1.0])])
+
+    embedding = vector_store.DashScopeEmbeddingFunction()
+    monkeypatch.setattr(embedding, "_remote_client", lambda: SimpleNamespace(embeddings=SimpleNamespace(create=create)))
+    monkeypatch.setattr(vector_store.time, "sleep", delays.append)
+    text = "private input"
+    if failed_attempts == 3:
+        with pytest.raises(error_type) as error:
+            embedding([text])
+        assert error.value is last_error
+        attempts = 3
+    else:
+        assert embedding([text]) == [[1.0]]
+        attempts = 2
+
+    assert batches == [("text-embedding-v3", [text])] * attempts
+    assert delays == [embedding._RETRY_SLEEP_SECONDS] * (attempts - 1)
+    output = capsys.readouterr().out
+    assert error_type.__name__ in output
+    assert "private.example.invalid" not in output and text not in output

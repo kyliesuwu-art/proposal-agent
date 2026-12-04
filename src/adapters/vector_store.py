@@ -7,7 +7,7 @@ from typing import NotRequired, TypedDict
 
 import chromadb
 from chromadb.utils.embedding_functions import EmbeddingFunction
-from openai import APIStatusError, OpenAI
+from openai import APIConnectionError, APIStatusError, OpenAI
 from src.adapters.parser import MinerUParser
 from src.config import RAG_DB_PATH, dashscope_settings, resolve_project_path
 
@@ -50,7 +50,7 @@ class DashScopeEmbeddingFunction(EmbeddingFunction):
     # 几百条，几十次连续请求容易触发 DashScope 的 QPS 限流，加个小间隔留出余量。
     _BATCH_SLEEP_SECONDS = 0.2
 
-    # 单批请求失败时的最大重试次数，用于兜底偶发的限流 / 网络抖动
+    # 单批请求的最大尝试次数，用于兜底偶发的限流 / 网络抖动
     _MAX_RETRIES = 3
 
     # 重试前的等待时间（秒），比批次间隔更长，给限流窗口一点恢复时间
@@ -107,6 +107,11 @@ class DashScopeEmbeddingFunction(EmbeddingFunction):
                 if [item.index for item in sorted_data] != list(range(len(batch))):
                     raise ValueError("embedding 返回数量或序号不匹配，拒绝写入索引")
                 return sorted_data
+            except APIConnectionError as e:
+                last_error = e
+                if attempt == self._MAX_RETRIES:
+                    raise
+                reason = type(e).__name__
             except APIStatusError as e:
                 last_error = e
                 # 429 是限流，其他 5xx 也大概率是瞬时问题，值得重试；
@@ -114,11 +119,12 @@ class DashScopeEmbeddingFunction(EmbeddingFunction):
                 is_retryable = e.status_code == 429 or e.status_code >= 500
                 if not is_retryable or attempt == self._MAX_RETRIES:
                     raise
-                print(
-                    f"  DashScope embedding 请求失败（第 {attempt} 次，"
-                    f"status={e.status_code}），{self._RETRY_SLEEP_SECONDS}s 后重试..."
-                )
-                time.sleep(self._RETRY_SLEEP_SECONDS)
+                reason = f"status={e.status_code}"
+            print(
+                f"  DashScope embedding 请求失败（第 {attempt} 次，"
+                f"{reason}），{self._RETRY_SLEEP_SECONDS}s 后重试..."
+            )
+            time.sleep(self._RETRY_SLEEP_SECONDS)
 
         # 理论上不会走到这里（循环内要么 return 要么 raise），仅做类型兜底
         raise last_error if last_error else RuntimeError("embedding 请求未知失败")

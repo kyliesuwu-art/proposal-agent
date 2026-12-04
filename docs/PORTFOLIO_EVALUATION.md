@@ -76,3 +76,7 @@ uv run --locked python -m scripts.portfolio_eval retrieval --offline --db output
 - **空检索对照**完成五章写作与全文审查，定向修订时以 `APIConnectionError` 结束，未到达数值门禁。用 11 月 27 日保存的空检索草稿和原需求离线调用现行门禁，返回 `empty_retrieval_unsupported_quantity`。这次回放验证的是旧草稿在新规则下的结果。
 
 本轮有资料用例出稿 1/3，空检索对照出稿 0/1，均按首次运行统计。移交案例首次通过全文审查并出稿，引用仍需人工核对。主案例确认数值门禁确实参与了发布决策，证据不足和空检索两例因连接错误没有完成端到端验证。
+
+## 2026-12-04 星河主案例定向复验
+
+以 `9ef20f2`、原 24 页合成索引的隔离副本、`qwen3.7-plus` 和 `text-embedding-v3` 单独复跑主案例。大纲和前五章写作完成。第三章写作首次读取超时，适配器重试后完成。第六章检索遇到 `APIConnectionError`，在组装和数值门禁之前中止，未发布 Markdown、来源记录或 Word。本次复跑无法判断 12 月 2 日的数值拦截是否会重现。

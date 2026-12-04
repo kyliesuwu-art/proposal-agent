@@ -305,3 +305,7 @@ Apply the quantity check to each final body sentence or table row even when othe
 ## 2026-12 — Locate quantity gate failures in run logs
 
 Record the first quantity failure under `quality_gate_failed_checks[].location` in the run log. For a run with retrieved evidence, the location uses the section order, the line within the final section body, the sentence segment on that line, and the section-local evidence IDs. A table row counts as one segment. For an empty-retrieval run, the location uses the line and segment in the assembled Markdown. All positions start at one. Logs exclude the draft text, quantity values, user request, and source names from this record.
+
+## 2026-12 — Retry interrupted embedding batches
+
+Treat DashScope embedding connection errors and read timeouts as transient within the existing three-attempt budget for an individual batch. Retry the same inputs in place so a transient connection failure can recover during retrieval without repeating completed chapters. Retry messages contain the exception type or HTTP status and the attempt number.
